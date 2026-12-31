@@ -257,8 +257,7 @@ async fn replacing_or_withdrawing_a_public_link_revokes_pending_previews_once() 
 async fn instance_theme_reaches_anonymous_pages_but_stays_out_of_published_html() {
     let f = Fixture::new().await;
     hosted_publication::install(f.store.pool()).await.unwrap();
-    let http =
-        Http::start_with_theme(&f, Some(include_str!("../../../../deploy/theme/orbit.css"))).await;
+    let http = Http::start_with_theme(&f, Some("deploy/theme/orbit/theme.json")).await;
     for path in [
         "/",
         "/administration",
@@ -279,7 +278,7 @@ async fn instance_theme_reaches_anonymous_pages_but_stays_out_of_published_html(
     .await;
     let (shell, ticket) = page(&http, public_path(&link)).await;
     assert!(shell.contains(r#"data-surface="public""#));
-    assert!(shell.contains(r#"rel="icon" href="data:image/png;base64,"#));
+    assert!(shell.contains(r#"rel="icon" href="/assets/brand-"#));
     assert!(shell.contains("--margin-paper: light-dark(#f3f4ff"));
     let html = preview(&http, &ticket)
         .header("sec-fetch-dest", "iframe")

@@ -28,15 +28,14 @@ impl Theme {
         if let Some(path) = std::env::var_os("SCENA_THEME_FILE").filter(|p| !p.is_empty()) {
             theme = Self::read(Path::new(&path)).context("invalid SCENA_THEME_FILE")?;
         }
-        if let Some(path) = std::env::var_os("SCENA_BRAND_FILE").filter(|p| !p.is_empty()) {
-            theme = theme
-                .with_brand(Path::new(&path))
-                .context("invalid SCENA_BRAND_FILE")?;
-        }
         Ok(Arc::new(theme))
     }
 
-    fn read(path: &Path) -> Result<Self> {
+    pub(super) fn read(path: &Path) -> Result<Self> {
+        if path.extension().is_some_and(|ext| ext == "json") {
+            return Self::from_manifest(path);
+        }
+        // Existing mounts may have no extension and may use a symlink.
         ensure!(path.is_file(), "expected a regular CSS file");
         let mut source = String::new();
         std::fs::File::open(path)?
@@ -111,8 +110,12 @@ impl Theme {
         }
     }
 
+    pub(super) fn has_css(&self) -> bool {
+        self.css.is_some()
+    }
+
     pub(super) fn image_sources(&self) -> &'static str {
-        if self.assets.is_empty() {
+        if self.assets.is_empty() || !self.has_css() {
             "data:"
         } else {
             "'self' data:"
@@ -286,8 +289,23 @@ impl Theme {
         self.assets.iter().find(|a| a.path == path)?.inline_icon()
     }
 
+    // Slides without custom CSS allow data: and blob: images only.
+    pub(super) fn slides(&self, template: &str) -> String {
+        if self.has_css() || self.assets.is_empty() {
+            return self.shell(template);
+        }
+        Self {
+            name: self.name.clone(),
+            icon: self.preview_icon(self.icon.as_deref()),
+            icon_dark: self.preview_icon(self.icon_dark.as_deref()),
+            ..Default::default()
+        }
+        .shell(template)
+    }
+
     pub(super) fn inline(&self, html: String, surface: &str) -> String {
-        if !self.enabled() {
+        // Neither isolated embeds nor public wrappers allow images by default.
+        if !self.has_css() {
             return html;
         }
         // The isolated preview host has no app asset routes. Embed only the

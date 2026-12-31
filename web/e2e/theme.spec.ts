@@ -1,6 +1,7 @@
+import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { withHosted } from './hosted-fixture'
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { openMore, withBoard } from './canvas-fixture'
 
 async function expectPrimaryColors(button: Locator, state: 'disabled' | 'expanded') {
@@ -98,9 +99,56 @@ const contrast = {
   'primary-ink': ['primary-fill', 'primary-hover', 'primary-selected', 'primary-pressed'],
   'danger-ink': ['danger-fill', 'danger-hover', 'danger-pressed'],
   'on-disabled-action': ['disabled-action'],
+  focus: surfaces,
+  'field-border': ['paper', 'field', 'panel'],
 } as const
 
-const themes = { Scena: undefined, Orbit: fileURLToPath(new URL('../../deploy/theme/orbit.css', import.meta.url)) }
+async function contrastFailures(page: Page, mode: 'light' | 'dark') {
+  return page.evaluate(({ pairs, mode }) => {
+    const probe = document.createElement('span')
+    document.body.append(probe)
+    type Token = keyof typeof contrast | (typeof contrast)[keyof typeof contrast][number]
+    function luminance(token: Token) {
+      probe.style.color = 'var(--margin-' + token + ', transparent)'
+      const color = getComputedStyle(probe).color
+      if (!color.startsWith('rgb(')) throw Error('Missing or non-opaque color ' + token)
+      return color.match(/\d+/g)!.reduce((sum, channel, i) => {
+        const c = Number(channel) / 255
+        const linear = c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4
+        return sum + linear * [.2126, .7152, .0722][i]!
+      }, 0)
+    }
+    const failures: string[] = []
+    for (const text of Object.keys(pairs) as (keyof typeof contrast)[]) {
+      const ink = luminance(text)
+      for (const surface of pairs[text]) {
+        const paper = luminance(surface)
+        const ratio = (Math.max(ink, paper) + .05) / (Math.min(ink, paper) + .05)
+        const minimum = text === 'focus' || text === 'field-border' ? 3 : 4.5
+        if (ratio < minimum) failures.push(mode + ': ' + text + ' on ' + surface + ' ' + ratio.toFixed(3))
+      }
+    }
+    probe.remove()
+    return failures
+  }, { pairs: contrast, mode })
+}
+
+test('diagnoses partial themes by mode, role, state and contrast', async ({ page, request }, info) => {
+  const css = info.outputPath('partial.css')
+  writeFileSync(css, ':root { --margin-focus: var(--margin-paper); --margin-danger: var(--margin-pressed) }')
+  await withHosted(request, async origin => {
+    await page.goto(origin)
+    for (const mode of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme: mode })
+      await expect(page.locator('html')).toHaveAttribute('data-theme', mode)
+      expect(await contrastFailures(page, mode)).toEqual(expect.arrayContaining([
+        mode + ': focus on paper 1.000', mode + ': danger on pressed 1.000',
+      ]))
+    }
+  }, css)
+})
+
+const themes = { Scena: undefined, Orbit: fileURLToPath(new URL('../../deploy/theme/orbit/theme.json', import.meta.url)) }
 for (const [name, file] of Object.entries(themes)) {
   test(`${name} maintains readable text on panels, fields and interactive backgrounds`, async ({ page, request }) => {
     await withHosted(request, async origin => {
@@ -108,32 +156,7 @@ for (const [name, file] of Object.entries(themes)) {
       for (const colorScheme of ['light', 'dark'] as const) {
         await page.emulateMedia({ colorScheme })
         await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme)
-        const failures = await page.evaluate(pairs => {
-          const probe = document.createElement('span')
-          document.body.append(probe)
-          type Token = keyof typeof contrast | (typeof contrast)[keyof typeof contrast][number]
-          function luminance(token: Token) {
-            probe.style.color = 'var(--margin-' + token + ', transparent)'
-            const color = getComputedStyle(probe).color
-            if (!color.startsWith('rgb(')) throw Error('Missing or non-opaque color ' + token)
-            return color.match(/\d+/g)!.reduce((sum, channel, i) => {
-              const c = Number(channel) / 255
-              const linear = c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4
-              return sum + linear * [.2126, .7152, .0722][i]!
-            }, 0)
-          }
-          const failures: string[] = []
-          for (const text of Object.keys(pairs) as (keyof typeof contrast)[]) {
-            const ink = luminance(text)
-            for (const surface of pairs[text]) {
-              const paper = luminance(surface)
-              const ratio = (Math.max(ink, paper) + .05) / (Math.min(ink, paper) + .05)
-              if (ratio < 4.5) failures.push(text + ' on ' + surface + ' ' + ratio.toFixed(3))
-            }
-          }
-          probe.remove()
-          return failures
-        }, contrast)
+        const failures = await contrastFailures(page, colorScheme)
         expect(failures, colorScheme).toEqual([])
       }
     }, file)

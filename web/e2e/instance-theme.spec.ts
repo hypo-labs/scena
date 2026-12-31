@@ -1,8 +1,10 @@
+import { cpSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { withHosted } from './hosted-fixture'
 
-const orbit = fileURLToPath(new URL('../../deploy/theme/orbit.css', import.meta.url))
+const orbit = fileURLToPath(new URL('../../deploy/theme/orbit/theme.json', import.meta.url))
 
 test('applies the packaged identity to hosted controls and leaves the artifact alone', async ({ page, request }) => {
   await withHosted(request, async (origin, preview) => {
@@ -12,9 +14,9 @@ test('applies the packaged identity to hosted controls and leaves the artifact a
     await expect(page.getByRole('link', { name: 'Orbit · Home' })).toBeVisible()
     await expect(page).toHaveTitle(/Orbit$/)
     await expect(page.locator('link[rel="apple-touch-startup-image"]')).toHaveCount(0)
-    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', /^data:image\/png;base64,/)
+    await expect(page.locator('link[rel="apple-touch-icon"]')).toHaveAttribute('href', /^\/assets\/brand-/)
     const manifest = await request.get(origin + '/assets/scena.webmanifest')
-    expect(await manifest.json()).toMatchObject({ name: 'Orbit', icons: [{ src: expect.stringMatching(/^data:image\/png/) }] })
+    expect(await manifest.json()).toMatchObject({ name: 'Orbit', icons: [{ src: expect.stringMatching(/^\/assets\/brand-/) }] })
 
     const create = page.getByRole('button', { name: 'New canvas' })
     await expect(create).toHaveCSS('background-color', 'rgb(82, 51, 213)')
@@ -68,12 +70,46 @@ test('applies the packaged identity to hosted controls and leaves the artifact a
   }, orbit)
 })
 
-const brand = fileURLToPath(new URL('../../deploy/theme/brand/brand.json', import.meta.url))
-for (const css of [undefined, orbit]) {
-  test(`serves responsive brand assets ${css ? 'with CSS' : 'without CSS'}`, async ({ page, request }) => {
+test('standalone CSS still supports inline identity and automatic dark mode', async ({ page, request }, info) => {
+  const css = info.outputPath('legacy.css')
+  const png = (file: string) => 'data:image/png;base64,' + readFileSync(file).toString('base64')
+  const light = png(join(dirname(orbit), 'icon.png'))
+  const dark = png(fileURLToPath(new URL('../public/assets/scena-icon-180.png', import.meta.url)))
+  writeFileSync(css, [
+    '/* name: Legacy */', '/* icon: ' + light + ' */', '/* icon-dark: ' + dark + ' */',
+    '/* logo: ' + light + ' */', '/* logo-dark: ' + dark + ' */', ':root { --button-radius: 23px }',
+  ].join('\n'))
+  await withHosted(request, async origin => {
+    await page.goto(origin)
+    const link = page.getByRole('link', { name: 'Legacy · Home' })
+    await expect(link).toBeVisible()
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      const expected = colorScheme === 'light' ? light : dark
+      await expect(link.locator('.catalog-logo')).toHaveAttribute('src', expected)
+      await expect(page.locator('link[rel="icon"]')).toHaveAttribute('href', expected)
+    }
+    await expect(page.getByRole('button', { name: 'New canvas' })).toHaveCSS('border-radius', '23px')
+    const manifest = await (await request.get(origin + '/assets/scena.webmanifest')).json()
+    expect(manifest.icons[0].src).toBe(light)
+  }, css)
+})
+
+for (const css of [false, true]) {
+  test(`serves responsive brand assets ${css ? 'with CSS' : 'without CSS'}`, async ({ page, request }, info) => {
+    const entry = info.outputPath('orbit', 'theme.json')
+    cpSync(dirname(orbit), dirname(entry), { recursive: true })
+    if (!css) {
+      const config = JSON.parse(readFileSync(entry, 'utf8'))
+      delete config.css
+      writeFileSync(entry, JSON.stringify(config))
+    }
     await withHosted(request, async (origin, preview) => {
       await page.emulateMedia({ colorScheme: 'light' })
-      await page.goto(origin)
+      const stylesheets: string[] = []
+      page.on('request', req => { if (req.url().endsWith('/assets/instance.css')) stylesheets.push(req.url()) })
+      const shell = await page.goto(origin)
+      if (!css) expect(shell!.headers()['content-security-policy']).toContain("font-src 'self';")
       const header = page.getByRole('link', { name: 'Orbit · Home' })
       const logo = header.locator('.catalog-logo')
       await expect(logo).toBeVisible()
@@ -85,8 +121,9 @@ for (const css of [undefined, orbit]) {
       expect(image.headers()['content-type']).toBe('image/svg+xml')
       expect(image.headers()['content-security-policy']).toContain('sandbox')
       expect(image.headers()['x-content-type-options']).toBe('nosniff')
-      expect((await request.get(preview + light)).ok()).toBe(false)
-      expect((await request.get(origin + '/assets/brand.json')).status()).toBe(404)
+      expect(image.headers()['cache-control']).toBe('no-store')
+      expect((await request.get(preview + light)).status()).toBe(404)
+      expect((await request.get(origin + '/assets/theme.json')).status()).toBe(404)
       expect((await request.get(origin + '/assets/orbit.svg')).status()).toBe(404)
       const manifest = await (await request.get(origin + '/assets/scena.webmanifest')).json()
       const icon = manifest.icons[0].src
@@ -101,16 +138,23 @@ for (const css of [undefined, orbit]) {
       await expect(header.getByRole('img')).toHaveAttribute('src', icon)
       await expect(header.getByRole('img')).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
-      await page.goto(origin + '/slides/00000000-0000-4000-8000-000000000000')
-      await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', icon)
+      const slides = await page.goto(origin + '/slides/00000000-0000-4000-8000-000000000000')
+      if (!css) expect(slides!.headers()['content-security-policy']).toContain('img-src data: blob:;')
+      await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', css ? icon : /^data:image\/png;base64,/)
       await page.evaluate(async () => {
         const image = new Image()
         image.src = document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href
         await image.decode()
       })
-      await page.goto(preview + '/preview/embed-provider?url=https://www.youtube-nocookie.com/embed/abc')
-      await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /^data:image\/png;base64,/)
+      const embed = await page.goto(preview + '/preview/embed-provider?url=https://www.youtube-nocookie.com/embed/abc')
+      if (css) {
+        await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /^data:image\/png;base64,/)
+      } else {
+        expect(stylesheets).toEqual([])
+        expect(embed!.headers()['content-security-policy']).not.toMatch(/font-src|img-src/)
+        expect((await request.get(origin + '/assets/instance.css')).status()).toBe(404)
+      }
       await expect(page.locator('[href^="/assets/brand-"]')).toHaveCount(0)
-    }, css, brand)
+    }, entry)
   })
 }

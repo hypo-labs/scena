@@ -126,10 +126,10 @@ impl HostedAuth {
         store: Store,
         public_url: &str,
         preview_url: &str,
-        css: Option<&str>,
+        theme_path: Option<&str>,
     ) -> Result<Arc<Self>> {
-        let theme = css
-            .map(super::theme::Theme::parse)
+        let theme = theme_path
+            .map(|path| super::theme::Theme::read(std::path::Path::new(path)))
             .transpose()?
             .unwrap_or_default();
         Ok(Arc::new(Self::build(

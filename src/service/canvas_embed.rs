@@ -362,7 +362,7 @@ pub(super) async fn page(Query(query): Query<EmbedQuery>, theme: super::Instance
         }
         _ => {}
     }
-    if theme.as_ref().is_some_and(|theme| theme.enabled()) {
+    if theme.as_ref().is_some_and(|theme| theme.has_css()) {
         extra_policy.push_str("font-src data:; ");
         if provider != Provider::Gist {
             extra_policy.push_str("img-src data:; ");

@@ -31,73 +31,65 @@ updates. Keep a backup on separate storage.
 
 ## Brand a hosted instance
 
-Set `SCENA_THEME_FILE` to the path of one UTF-8 CSS file on the server.
-Both access modes read it at startup. The same theme applies to every
-organization. You can change the UI without rebuilding Scena or writing JavaScript.
+Set `SCENA_THEME_FILE=/etc/scena/theme/theme.json` on the server. Both access
+modes read this file at startup. One theme applies to every organization.
+You can change the identity without CSS. Styling requires no JavaScript or
+frontend rebuild. Leave the variable unset for the default Scena interface.
 
-Start with [Orbit](https://github.com/hypo-labs/scena/blob/main/deploy/theme/orbit.css).
-The hosting archive includes the example and a Compose override under
-`deploy/theme/`. Copy the following files beside your project's `compose.yaml`.
-Keep your existing project name, environment file, profiles and other Compose
-files. Append the theme override last.
+### Install the Orbit example
+
+The hosting archive includes [Orbit](https://github.com/hypo-labs/scena/tree/main/deploy/theme/orbit)
+and a Compose override. From a new project directory with the hosting recipe,
+copy the example beside `compose.yaml`. Back up any existing theme first.
+Keep your project name, environment file, profiles and existing Compose files.
+Append the theme override last.
 
 ```sh
-cp deploy/theme/orbit.css theme.css
+test ! -e theme && cp -R deploy/theme/orbit theme
 cp deploy/theme/compose.theme.yaml .
 docker compose -f compose.yaml -f compose.theme.yaml config --quiet
 docker compose -f compose.yaml -f compose.theme.yaml up -d --force-recreate --no-deps scena
 ```
 
-The override mounts `./theme.css` read-only at `/etc/scena/theme.css`. Make
-the file readable by the container user (UID 568). With Kubernetes, mount
-a ConfigMap at that path, set the same environment variable on the server
-and restart the pod. With a service manager, set the variable to the absolute
-path on the host. To roll back, recreate the service without the override
-or unset the variable and restart.
+The override mounts `./theme` read-only at `/etc/scena/theme`. Make the
+directory accessible and files readable by UID 568. For a service manager,
+use an absolute path on the host. On Kubernetes, mount a directory of regular
+files. If your volume uses symlinks, copy its contents into a dedicated
+directory in an init container. Restart the server after edits. To roll back,
+restore the previous directory and setting, or remove the override and
+recreate the service without it.
 
-Only deploy CSS you trust. Anyone who can open the sign-in page can read
-the theme. CSS can hide controls, change what a person sees or request
-resources where the page policy permits it. Keep secrets, remote imports
-and third-party tracking out of the file. Keep the file under 1 MiB.
+### Choose the identity
 
-### Serve a logo and icon from disk
-
-Set `SCENA_BRAND_FILE` to the absolute path of a JSON manifest. Use it on its
-own to keep the default styles, or alongside `SCENA_THEME_FILE`. The manifest
-replaces all CSS identity comments. Existing CSS-only deployments still work.
-
-Save this example as `brand/brand.json` and put the images beside it.
+Save the following as `theme.json`. Put the referenced files beside it.
 
 ```json
 {
   "name": "Orbit",
   "icon": "icon.png",
   "logo": "orbit.svg",
-  "logo-dark": "orbit-dark.svg"
+  "logoDark": "orbit-dark.svg",
+  "css": "theme.css"
 }
 ```
 
 Only `name` is required. The logo appears on Home, Administration, sign-in
 and opening screens. Compact headers use the icon when available. The icon
-also supplies the favicon and installed app icon. Add `icon-dark` or
-`logo-dark` to override its light counterpart in dark mode. The installed
-app manifest always uses the base icon. To show just a symbol, supply the
-same transparent artwork for both roles. The name stays available to screen
-readers and in tab titles.
+also supplies the favicon and installed app icon. Each optional dark variant
+(`iconDark`, `logoDark`) requires its base image. Without a dark variant,
+Scena uses the base image in both modes. The installed app manifest always
+uses the base icon. To show just a symbol, supply the same transparent
+artwork for both roles. The name stays in accessible labels and tab titles.
 
-The hosting archive includes a working set. Keep your existing Compose files
-in order and append the brand override. For example, from the project directory,
+Omit `css` to use the default styles. This keeps the default content security
+policies and avoids a request for `/assets/instance.css`. In this mode, the
+slide player embeds the icon as PNG data. Public wrappers and isolated embed
+prompts keep their default appearance.
 
-```sh
-cp -R deploy/theme/brand .
-cp deploy/theme/compose.brand.yaml .
-docker compose -f compose.yaml -f compose.brand.yaml config --quiet
-docker compose -f compose.yaml -f compose.brand.yaml up -d --force-recreate --no-deps scena
-```
-
-Mount a dedicated directory read-only. Use regular files readable by UID 568.
-The manifest accepts up to 16 KiB. Each image can use up to 1 MiB. Use plain
-filenames with lowercase extensions. Paths, URLs and symlinks are rejected.
+Use a dedicated read-only directory. The UTF-8 manifest accepts up to 16 KiB.
+Each image and the optional UTF-8 stylesheet can use up to 1 MiB. Use plain
+filenames with lowercase extensions. Scena rejects paths, URLs and symlinks
+for these files.
 
 - Use a square PNG for icons. Logos accept PNG and static SVG.
 - PNGs must be static, at most 4096 pixels per side and 32 MiB decoded.
@@ -109,13 +101,16 @@ filenames with lowercase extensions. Paths, URLs and symlinks are rejected.
 At startup Scena reads only the declared files. It serves the images at
 content-based URLs under `/assets/`. Anyone can fetch these images. Scena
 does not serve the manifest file or list the directory. The isolated embed
-prompt embeds the favicon as PNG data. Restart after changes. To revert,
-remove the brand override and recreate the service.
+prompt can embed the favicon as PNG data when CSS is enabled. Keep secrets,
+remote imports and tracking out of the theme. Anyone with access to the
+sign-in page can read the styles. Only load trusted CSS.
 
-### Define the identity and styles
+### Style the interface
+
+Save optional styles in `theme.css`. The server rejects legacy identity
+headers in referenced stylesheets. Keep all identity fields in JSON.
 
 ```css
-/* name: Orbit */
 :root {
   --margin-action: light-dark(#5233d5, #ceff64);
   --margin-on-action: light-dark(#fff, #131332);
@@ -129,7 +124,11 @@ remove the brand override and recreate the service.
 }
 ```
 
-Put optional metadata first, one comment per line. Use `name` for plain
+### Keep or migrate standalone CSS
+
+Existing installations can keep `SCENA_THEME_FILE=/etc/scena/theme.css`
+unchanged. A standalone CSS file supports optional metadata at the top,
+one comment per line, starting with a line such as `/* name: Orbit */`. Use `name` for plain
 text, `icon` for the square symbol and home screen, and `logo` for the
 horizontal signature. Supply each image as a single `data:image/png;base64,...`
 URL. To generate an icon line on a Unix shell, run
@@ -138,6 +137,14 @@ Use `icon-dark` and `logo-dark` only alongside their base images. A name alone
 removes the default artwork. A CSS-only file preserves the Scena identity.
 Custom identities omit the bundled Apple launch images. Installed shortcuts
 can cache older icons.
+
+To migrate, keep a backup of the original CSS. Extract each inline PNG
+to a file beside `theme.json`. Move the name and image references to JSON.
+Map `icon-dark` and `logo-dark` to `iconDark` and `logoDark`. Remove the
+metadata header from the copy of the CSS, reference it with `css`, then
+point `SCENA_THEME_FILE` to the manifest and restart.
+
+### Choose tokens and check coverage
 
 Set `--margin-primary-fill` and `--margin-primary-ink` to change buttons
 independently of action text. Pair them with `--margin-primary-hover`,
@@ -174,7 +181,8 @@ provider, local desktop pages and CLI command names alone.
 After restarting, check `/healthz`, the image URLs and, if configured, `/assets/instance.css`. Open a fresh
 browser session and check sign-in, Home, a review, Canvas and a public link.
 Switch themes, open a dialog, tab through controls and check mobile widths.
-Aim for at least 4.5:1 contrast for normal text in each state. A missing
+Use at least 4.5:1 contrast for normal text and 3:1 for essential indicators
+in each state. A missing
 configured file or invalid image header stops startup. Browsers skip invalid
 CSS declarations. Check computed styles before deploying to other users.
 

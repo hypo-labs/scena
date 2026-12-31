@@ -40,7 +40,7 @@ async fn shell(Path(_): Path<Uuid>, theme: crate::service::InstanceTheme) -> Res
         .as_ref()
         .map_or("data:", |Extension(theme)| theme.image_sources());
     let html = match theme {
-        Some(Extension(theme)) => Html(theme.shell(template)).into_response(),
+        Some(Extension(theme)) => Html(theme.slides(template)).into_response(),
         None => Html(template).into_response(),
     };
     (

@@ -70,17 +70,10 @@ SCENA_IMAGE=$image PRIVATE_IP=127.0.0.1 APP_PORT=8787 PREVIEW_PORT=8788 \
     and (.ports | length == 2 and all(.host_ip == "127.0.0.1" and .target == 8787))
   '
 
-cp "$recipe/deploy/theme/orbit.css" "$recipe/theme.css"
+cp -R "$recipe/deploy/theme/orbit" "$recipe/theme"
+for file in icon.png orbit.svg orbit-dark.svg theme.json theme.css; do test -s "$recipe/theme/$file"; done
 "${compose[@]}" -f "$recipe/deploy/theme/compose.theme.yaml" config --format json |
-  jq -e --arg source "$recipe/theme.css" '
-    .services.scena | .environment.SCENA_THEME_FILE == "/etc/scena/theme.css"
-    and any(.volumes[]; .source == $source and .target == "/etc/scena/theme.css" and .read_only)
-  '
-
-cp -R "$recipe/deploy/theme/brand" "$recipe/brand"
-for file in icon.png orbit.svg orbit-dark.svg brand.json; do test -s "$recipe/brand/$file"; done
-"${compose[@]}" -f "$recipe/deploy/theme/compose.brand.yaml" config --format json |
-  jq -e --arg source "$recipe/brand" '
-    .services.scena | .environment.SCENA_BRAND_FILE == "/etc/scena/brand/brand.json"
-    and any(.volumes[]; .source == $source and .target == "/etc/scena/brand" and .read_only)
+  jq -e --arg source "$recipe/theme" '
+    .services.scena | .environment.SCENA_THEME_FILE == "/etc/scena/theme/theme.json"
+    and any(.volumes[]; .source == $source and .target == "/etc/scena/theme" and .read_only)
   '

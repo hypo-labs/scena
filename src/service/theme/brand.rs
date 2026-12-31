@@ -16,8 +16,9 @@ use std::{
 };
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "kebab-case")]
-struct Brand {
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct Manifest {
+    css: Option<String>,
     name: String,
     icon: Option<String>,
     icon_dark: Option<String>,
@@ -69,7 +70,7 @@ fn read(path: &Path, limit: u64) -> Result<Vec<u8>> {
     file.take(limit + 1).read_to_end(&mut data)?;
     ensure!(
         data.len() as u64 <= limit,
-        "brand file exceeds {limit} bytes"
+        "theme file exceeds {limit} bytes"
     );
     Ok(data)
 }
@@ -169,38 +170,51 @@ fn svg(data: &[u8]) -> Result<()> {
     Ok(())
 }
 
+fn sibling(dir: &Path, file: &str) -> Result<Vec<u8>> {
+    ensure!(
+        Path::new(file).file_name() == Some(file.as_ref()) && !file.contains(['\\', ':']),
+        "expected a filename beside the theme manifest"
+    );
+    read(&dir.join(file), MAX_BYTES).with_context(|| format!("reading theme file {file}"))
+}
+
 impl Theme {
-    pub(super) fn with_brand(mut self, path: &Path) -> Result<Self> {
-        let brand: Brand = serde_json::from_slice(&read(path, 16384)?)?;
+    pub(super) fn from_manifest(path: &Path) -> Result<Self> {
+        let manifest: Manifest = serde_json::from_slice(&read(path, 16384)?)?;
         ensure!(
-            !brand.name.trim().is_empty() && !brand.name.chars().any(char::is_control),
-            "invalid brand name"
+            !manifest.name.trim().is_empty() && !manifest.name.chars().any(char::is_control),
+            "invalid theme name"
         );
         ensure!(
-            brand.icon.is_some() || brand.icon_dark.is_none(),
-            "icon-dark requires icon"
+            manifest.icon.is_some() || manifest.icon_dark.is_none(),
+            "iconDark requires icon"
         );
         ensure!(
-            brand.logo.is_some() || brand.logo_dark.is_none(),
-            "logo-dark requires logo"
+            manifest.logo.is_some() || manifest.logo_dark.is_none(),
+            "logoDark requires logo"
         );
-        let dir = path.parent().context("missing brand directory")?;
-        self.name = Some(brand.name.trim().into());
-        self.icon = self.image(dir, brand.icon, true)?;
-        self.icon_dark = self.image(dir, brand.icon_dark, true)?;
-        self.logo = self.image(dir, brand.logo, false)?;
-        self.logo_dark = self.image(dir, brand.logo_dark, false)?;
-        Ok(self)
+        let dir = path.parent().context("missing theme directory")?;
+        let mut theme = Self::default();
+        if let Some(file) = manifest.css {
+            ensure!(file.ends_with(".css"), "expected a .css filename");
+            let bytes = sibling(dir, &file)?;
+            theme = Self::parse(std::str::from_utf8(&bytes)?)?;
+            ensure!(
+                !theme.identity(),
+                "duplicate identity in {file}: move name and images to the JSON manifest and remove the CSS metadata header"
+            );
+        }
+        theme.name = Some(manifest.name.trim().into());
+        theme.icon = theme.image(dir, manifest.icon, true)?;
+        theme.icon_dark = theme.image(dir, manifest.icon_dark, true)?;
+        theme.logo = theme.image(dir, manifest.logo, false)?;
+        theme.logo_dark = theme.image(dir, manifest.logo_dark, false)?;
+        Ok(theme)
     }
 
     fn image(&mut self, dir: &Path, file: Option<String>, icon: bool) -> Result<Option<String>> {
         let Some(file) = file else { return Ok(None) };
-        ensure!(
-            Path::new(&file).file_name() == Some(file.as_ref()) && !file.contains('\\'),
-            "expected a filename beside the brand manifest"
-        );
-        let bytes = read(&dir.join(&file), MAX_BYTES)
-            .with_context(|| format!("reading brand image {file}"))?;
+        let bytes = sibling(dir, &file)?;
         let (ext, mime) = if file.ends_with(".png") {
             png(&bytes, icon).with_context(|| format!("invalid PNG {file}"))?;
             ("png", "image/png")
@@ -227,36 +241,39 @@ impl Theme {
 mod tests {
     use super::*;
     use std::{fs, os::unix::fs::symlink};
-    const PNG: &[u8] = include_bytes!("../../../deploy/theme/brand/icon.png");
-    const SVG: &[u8] = include_bytes!("../../../deploy/theme/brand/orbit.svg");
+    const PNG: &[u8] = include_bytes!("../../../deploy/theme/orbit/icon.png");
+    const SVG: &[u8] = include_bytes!("../../../deploy/theme/orbit/orbit.svg");
 
     #[test]
     fn identity_without_css_serves_only_named_images_and_keeps_preview_isolated() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
-        let path = dir.join("brand.json");
+        let path = dir.join("theme.json");
         fs::write(dir.join("symbol.png"), PNG).unwrap();
         fs::write(dir.join("brand.svg"), SVG).unwrap();
         fs::write(
             &path,
-            r#"{"name":"A & B","icon":"symbol.png","logo":"brand.svg","logo-dark":"symbol.png"}"#,
+            r#"{"name":"A & B","icon":"symbol.png","logo":"brand.svg","logoDark":"symbol.png"}"#,
         )
         .unwrap();
-        let theme = Theme::default().with_brand(&path).unwrap();
+        let theme = Theme::read(&path).unwrap();
         let shell = theme.shell("<html lang=en><head><title>Scena</title></head>");
         assert!(shell.contains("A &amp; B"));
         assert!(shell.contains("/assets/brand-"));
         assert!(!shell.contains("instance.css"));
         assert!(theme.asset("instance.css").is_none());
         assert!(theme.asset("scena.webmanifest").is_some());
-        assert!(theme.asset("brand.json").is_none());
+        assert!(theme.asset("theme.json").is_none());
         assert!(theme.asset("brand.svg").is_none());
         let html = "<html lang=en><style></style>".to_owned();
-        let public = theme.inline(html.clone(), "public");
-        assert!(public.contains("rel=\"icon\" href=\"/assets/brand-"));
-        let embed = theme.inline(html, "embed");
-        assert!(embed.contains("rel=\"icon\" href=\"data:image/png;base64,"));
-        assert!(!embed.contains("/assets/brand-"));
+        for surface in ["public", "embed"] {
+            assert_eq!(theme.inline(html.clone(), surface), html);
+        }
+        assert!(
+            theme
+                .slides("<html lang=en><head></head>")
+                .contains("data:image/png;base64,")
+        );
         let logo = theme
             .logo
             .as_deref()
@@ -264,10 +281,24 @@ mod tests {
             .strip_prefix("/assets/")
             .unwrap();
         fs::write(dir.join("brand.svg"), [SVG, b"\n"].concat()).unwrap();
-        let changed = Theme::parse("/* name: Old */\nbody{}")
-            .unwrap()
-            .with_brand(&path)
-            .unwrap();
+        fs::write(
+            &path,
+            r#"{"name":"A & B","icon":"symbol.png","logo":"brand.svg","css":"theme.css"}"#,
+        )
+        .unwrap();
+        fs::write(dir.join("theme.css"), "/* name: Old */\nbody{}").unwrap();
+        let error = Theme::read(&path).err().unwrap().to_string();
+        assert!(error.contains("remove the CSS metadata header"));
+        fs::write(dir.join("theme.css"), "body{}").unwrap();
+        let changed = Theme::read(&path).unwrap();
+        assert!(
+            changed
+                .inline(html.clone(), "public")
+                .contains(r#"rel="icon" href="/assets/brand-"#)
+        );
+        let embed = changed.inline(html, "embed");
+        assert!(embed.contains(r#"rel="icon" href="data:image/png;base64,"#));
+        assert!(!embed.contains("/assets/brand-"));
         assert_ne!(changed.logo, theme.logo);
         assert!(changed.asset(logo).is_none());
         assert_eq!(changed.name(), "A & B");
@@ -282,16 +313,27 @@ mod tests {
     fn rejects_undeclared_paths_and_invalid_files() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
-        let path = dir.join("brand.json");
+        let path = dir.join("theme.json");
         fs::write(dir.join("good.png"), PNG).unwrap();
         fs::write(dir.join("bad.png"), b"not a PNG").unwrap();
         fs::write(dir.join("bad.svg"), PNG).unwrap();
         fs::write(dir.join("avatar.svg"), SVG).unwrap();
         symlink("good.png", dir.join("link.png")).unwrap();
+        fs::write(dir.join("unsafe.css"), "</style>").unwrap();
+        fs::write(dir.join("big.css"), vec![b' '; MAX_BYTES as usize + 1]).unwrap();
+        symlink("good.png", dir.join("link.css")).unwrap();
         for json in [
+            r#"{"name":"Test","css":"unsafe.css"}"#,
+            r#"{"name":"Test","css":"big.css"}"#,
+            r#"{"name":"Test","css":"missing.css"}"#,
+            r#"{"name":"Test","css":"link.css"}"#,
+            r#"{"name":"Test","css":"../theme.css"}"#,
+            r#"{"name":"Test","css":"https://example.org/style.css"}"#,
+            r#"{"name":"Test","css":"good.png"}"#,
+            r#"{"name":"Test","logoDark":"good.png"}"#,
             r#"{"name":" "}"#,
             r#"{"name":"Test","other":true}"#,
-            r#"{"name":"Test","icon-dark":"good.png"}"#,
+            r#"{"name":"Test","iconDark":"good.png"}"#,
             r#"{"name":"Test","icon":"avatar.svg"}"#,
             r#"{"name":"Test","logo":"bad.svg"}"#,
             r#"{"name":"Test","icon":"bad.png"}"#,
@@ -301,7 +343,7 @@ mod tests {
             r#"{"name":"Test","logo":"../good.png"}"#,
         ] {
             fs::write(&path, json).unwrap();
-            assert!(Theme::default().with_brand(&path).is_err(), "{json}");
+            assert!(Theme::read(&path).is_err(), "{json}");
         }
     }
 
