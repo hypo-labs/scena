@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+set -euo pipefail
+src="${DEMO_SCRIPTS:-$HOME/Work/dev/dotfiles/config/shared/agents/skills/demo/scripts}"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp "$src"/{record,*.mjs,package*.json} "$work/"
+export XDG_CACHE_HOME="$work/cache"
+python3 - "$work/demo.mjs" <<'PY'
+import pathlib,sys
+p=pathlib.Path(sys.argv[1])
+s=p.read_text()
+def change(a,b):
+ global s
+ assert a in s,a
+ s=s.replace(a,b,1)
+change('  await page.goto(url)',"""  const { preferences } = JSON.parse(readFileSync(plan,'utf8'))
+  await page.addInitScript(settings => {
+    if (window.top !== window) return
+    for (const [key,value] of Object.entries(settings)) localStorage.setItem(key,value)
+  }, preferences)
+  await page.goto(url)""")
+change('  let pose =',"""  if (clock) await page.clock.runFor(900)
+  await page.waitForTimeout(450)
+  const locate = step => (step.frame ? page.frameLocator(step.frame) : page).locator(step.target)
+  let pose =""")
+change('const el = page.locator(step.target)','const el = locate(step)')
+change('    for (let i = 1;',"""    if (step.point) [next.x,next.y] = step.point
+    if (step.drag) await page.mouse.down()
+    let typed = 0
+    console.log(count, step.target ?? step.type ?? step.point ?? 'hold')
+    for (let i = 1;""")
+change('      if (clock)\n        await page.clock.runFor(','''      if (step.type) {
+        const until=Math.round(t*step.type.length)
+        if (until>typed) await page.keyboard.insertText(step.type.slice(typed,until))
+        typed=until
+      }
+      if (clock)
+        await page.clock.runFor(''')
+change("      const { data } = await cdp.send", """      if (process.env.REHEARSE) continue
+      const { data } = await cdp.send""")
+change('    if (step.click) {\n      const hit = await page\n        .locator(step.target)',"""    if (step.drag) { await page.mouse.up(); await settle() }
+    if (step.press) { await page.keyboard.press(step.press); await settle() }
+    if (step.click) {
+      const hit = await (step.frame ? page.locator(step.frame) : locate(step))""")
+change('      await page.mouse.click(pose.x, pose.y)',"""      if (step.frame) {
+        const frameBox=await page.locator(step.frame).boundingBox()
+        const valid=await locate(step).evaluate((el,{x,y})=>el.contains(document.elementFromPoint(x,y)),{x:pose.x-frameBox.x,y:pose.y-frameBox.y})
+        if (!valid) throw Error('Covered frame element')
+      }
+      await page.mouse.click(pose.x, pose.y)""")
+change('      await settle()\n    }\n  }','''      await settle()
+    }
+    if (step.expect) await page.locator(step.expect).waitFor({state:'visible',timeout:4500})
+    if (process.env.REHEARSE) await page.screenshot({path:output+'.'+steps.indexOf(step)+'.png'})
+  }''')
+change("if ((await finished)[0] !== 0)", "if (process.env.REHEARSE) {await finished;process.exit(0)}\nif ((await finished)[0] !== 0)")
+p.write_text(s)
+PY
+"$work/record" "$1" "$2"

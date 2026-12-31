@@ -1,0 +1,107 @@
+{
+  "url": "http://127.0.0.1:57829/boards/fadc8552-9152-4af4-b3e1-8f77688288fd",
+  "fps": 60,
+  "preferences": {
+    "scena/display-name": "Mia Chen",
+    "scena/review-theme": "dark",
+    "scena/tour/v1/review/browser": "1",
+    "scena/tour/v1/canvas/browser": "1"
+  },
+  "steps": [
+    {
+      "seconds": 1.6
+    },
+    {
+      "seconds": 1.2,
+      "target": "role=button[name=\"Text tools\"]",
+      "click": true,
+      "zoom": 1.18
+    },
+    {
+      "seconds": 0.7
+    },
+    {
+      "seconds": 0.95,
+      "target": "role=button[name=\"Sticky note\"]",
+      "click": true
+    },
+    {
+      "seconds": 0.9,
+      "wide": true
+    },
+    {
+      "seconds": 0.85,
+      "point": [
+        516,
+        624
+      ]
+    },
+    {
+      "seconds": 0.95,
+      "point": [
+        762,
+        747
+      ],
+      "drag": true,
+      "expect": "textarea[aria-label=\"Edit sticky note\"]"
+    },
+    {
+      "seconds": 0.95,
+      "target": "textarea[aria-label=\"Edit sticky note\"]",
+      "zoom": 1.6
+    },
+    {
+      "seconds": 2.1,
+      "type": "Offer a student discount.",
+      "press": "Control+Enter"
+    },
+    {
+      "seconds": 0.85
+    },
+    {
+      "seconds": 0.95,
+      "target": "role=button[name=\"Select\"]",
+      "click": true,
+      "wide": true
+    },
+    {
+      "seconds": 0.9,
+      "target": "text=Offer a student discount.",
+      "click": true
+    },
+    {
+      "seconds": 0.8,
+      "target": "role=button[name=\"Style\"]",
+      "click": true
+    },
+    {
+      "seconds": 0.8
+    },
+    {
+      "seconds": 1.25,
+      "target": "role=button[name=\"Sticky note #ceff64\"]",
+      "click": true,
+      "zoom": 1.28
+    },
+    {
+      "seconds": 0.75
+    },
+    {
+      "seconds": 0.9,
+      "target": "role=button[name=\"Close inspector\"]",
+      "click": true,
+      "wide": true
+    },
+    {
+      "seconds": 0.95,
+      "point": [
+        140,
+        470
+      ],
+      "press": "Escape"
+    },
+    {
+      "seconds": 2.3
+    }
+  ]
+}

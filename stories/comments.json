@@ -1,0 +1,92 @@
+{
+  "url": "http://127.0.0.1:57829/reviews/49595762-994e-4a31-81f4-da6771ec8957",
+  "fps": 60,
+  "preferences": {
+    "scena/display-name": "Mia Chen",
+    "scena/review-theme": "light",
+    "scena/tour/v1/review/browser": "1",
+    "scena/tour/v1/canvas/browser": "1"
+  },
+  "steps": [
+    {
+      "seconds": 1.55
+    },
+    {
+      "seconds": 1.1,
+      "target": "[data-tour=expand]",
+      "click": true,
+      "zoom": 1.16
+    },
+    {
+      "seconds": 0.85,
+      "target": "[data-tour=pick]",
+      "click": true
+    },
+    {
+      "seconds": 0.8,
+      "wide": true
+    },
+    {
+      "seconds": 1.5,
+      "target": "#ticket",
+      "click": true,
+      "frame": ".artifact-frame",
+      "zoom": 1.34,
+      "expect": "textarea[placeholder=\"What should change?\"]"
+    },
+    {
+      "seconds": 1,
+      "wide": true
+    },
+    {
+      "seconds": 1.3,
+      "target": "textarea[placeholder=\"What should change?\"]",
+      "zoom": 1.65
+    },
+    {
+      "seconds": 2.35,
+      "type": "Can we show the ticket price here?"
+    },
+    {
+      "seconds": 0.8
+    },
+    {
+      "seconds": 0.95,
+      "target": "role=button[name=\"Post comment\"]",
+      "click": true
+    },
+    {
+      "seconds": 1.05,
+      "wide": true
+    },
+    {
+      "seconds": 0.8,
+      "expect": "[aria-label=\"Threads, 1 open\"]"
+    },
+    {
+      "seconds": 0.95,
+      "target": "[data-tour=threads]",
+      "click": true
+    },
+    {
+      "seconds": 0.9
+    },
+    {
+      "seconds": 1.15,
+      "target": "[data-thread-row]",
+      "click": true,
+      "zoom": 1.55,
+      "expect": "article[aria-label=Conversation]"
+    },
+    {
+      "seconds": 1.9
+    },
+    {
+      "seconds": 1.05,
+      "wide": true
+    },
+    {
+      "seconds": 2.15
+    }
+  ]
+}

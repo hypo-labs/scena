@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Run against a disposable themed instance at 127.0.0.1:57829.
+# Set DEMO_SCRIPTS to the demo skill's scripts directory.
+set -eu
+cd "$(dirname "$0")"
+kind=${1:?Choose comments or canvas}
+case "$kind" in comments|canvas) ;; *) exit 2 ;; esac
+root=$(pwd)
+temp=$(mktemp -d)
+trap 'rm -rf "$temp"' EXIT
+url=$(python3 seed.py "$kind")
+python3 - "$kind.json" "$url" "$temp/replay.json" <<'PY'
+import json,sys
+from pathlib import Path
+plan=json.loads(Path(sys.argv[1]).read_text())
+plan['url']=sys.argv[2]
+Path(sys.argv[3]).write_text(json.dumps(plan))
+PY
+./record-orbit "$temp/replay.json" "$root/REPLAY-$kind-$(date +%Y%m%d-%H%M%S).mp4"
