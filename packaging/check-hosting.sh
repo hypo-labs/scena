@@ -76,3 +76,11 @@ cp "$recipe/deploy/theme/orbit.css" "$recipe/theme.css"
     .services.scena | .environment.SCENA_THEME_FILE == "/etc/scena/theme.css"
     and any(.volumes[]; .source == $source and .target == "/etc/scena/theme.css" and .read_only)
   '
+
+cp -R "$recipe/deploy/theme/brand" "$recipe/brand"
+for file in icon.png orbit.svg orbit-dark.svg brand.json; do test -s "$recipe/brand/$file"; done
+"${compose[@]}" -f "$recipe/deploy/theme/compose.brand.yaml" config --format json |
+  jq -e --arg source "$recipe/brand" '
+    .services.scena | .environment.SCENA_BRAND_FILE == "/etc/scena/brand/brand.json"
+    and any(.volumes[]; .source == $source and .target == "/etc/scena/brand" and .read_only)
+  '

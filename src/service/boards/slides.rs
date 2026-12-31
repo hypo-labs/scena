@@ -42,7 +42,7 @@ async fn shell(Path(_): Path<Uuid>, theme: crate::service::InstanceTheme) -> Res
     };
     (
         [(header::CONTENT_SECURITY_POLICY,
-            format!("default-src 'none'; script-src 'self'; style-src 'self'; font-src {fonts}; img-src data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors http: https:"))],
+            format!("default-src 'none'; script-src 'self'; style-src 'self'; font-src {fonts}; img-src 'self' data: blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors http: https:"))],
         html,
     ).into_response()
 }

@@ -1,4 +1,5 @@
 //! Operator-supplied styles apply only to the instance's own documents.
+mod brand;
 use super::hosted_auth::escape;
 use anyhow::{Context, Result, ensure};
 use axum::{
@@ -12,6 +13,7 @@ const MAX_BYTES: u64 = 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct Theme {
+    assets: Vec<brand::Asset>,
     css: Option<String>,
     name: Option<String>,
     icon: Option<String>,
@@ -22,12 +24,16 @@ pub(super) struct Theme {
 
 impl Theme {
     pub(super) fn load() -> Result<Arc<Self>> {
-        let Some(path) = std::env::var_os("SCENA_THEME_FILE").filter(|p| !p.is_empty()) else {
-            return Ok(Arc::default());
-        };
-        Self::read(Path::new(&path))
-            .map(Arc::new)
-            .context("invalid SCENA_THEME_FILE")
+        let mut theme = Self::default();
+        if let Some(path) = std::env::var_os("SCENA_THEME_FILE").filter(|p| !p.is_empty()) {
+            theme = Self::read(Path::new(&path)).context("invalid SCENA_THEME_FILE")?;
+        }
+        if let Some(path) = std::env::var_os("SCENA_BRAND_FILE").filter(|p| !p.is_empty()) {
+            theme = theme
+                .with_brand(Path::new(&path))
+                .context("invalid SCENA_BRAND_FILE")?;
+        }
+        Ok(Arc::new(theme))
     }
 
     fn read(path: &Path) -> Result<Self> {
@@ -106,7 +112,7 @@ impl Theme {
     }
 
     pub(super) fn enabled(&self) -> bool {
-        self.css.is_some()
+        self.css.is_some() || self.identity()
     }
 
     fn identity(&self) -> bool {
@@ -141,12 +147,17 @@ impl Theme {
     }
 
     pub(super) fn asset(&self, path: &str) -> Option<Response> {
-        let css = self.css.as_ref()?;
+        if !self.enabled() {
+            return None;
+        }
+        if let Some(asset) = self.assets.iter().find(|asset| asset.path == path) {
+            return Some(asset.response());
+        }
         match path {
             "instance.css" => Some(
                 (
                     [(header::CONTENT_TYPE, "text/css; charset=utf-8")],
-                    css.clone(),
+                    self.css.clone()?,
                 )
                     .into_response(),
             ),
@@ -181,7 +192,7 @@ impl Theme {
 
     // Only transform Vite's two static templates, before adding any dynamic content.
     pub(super) fn shell(&self, template: &str) -> String {
-        if self.css.is_none() {
+        if !self.enabled() {
             return template.into();
         }
         let name = escape(self.name());
@@ -204,19 +215,27 @@ impl Theme {
     }
 
     pub(super) fn page(&self, html: String) -> String {
-        if self.css.is_none() {
+        if !self.enabled() {
             return html;
         }
-        let head = self.document_metadata();
+        let mut head = self.document_metadata();
+        if self.css.is_some() {
+            head.push_str(r#"<link rel="stylesheet" href="/assets/instance.css">"#);
+        }
         html.replacen("<html ", "<html data-branded ", 1).replacen(
             "</head>",
-            &format!("{head}<link rel=\"stylesheet\" href=\"/assets/instance.css\"></head>"),
+            &format!("{head}</head>"),
             1,
         )
     }
 
     fn document_metadata(&self) -> String {
         let mut head = self.metadata();
+        self.add_icons(&mut head);
+        head
+    }
+
+    fn add_icons(&self, head: &mut String) {
         if let Some(icon) = &self.icon {
             write!(
                 head,
@@ -231,7 +250,6 @@ impl Theme {
                 .unwrap();
             }
         }
-        head
     }
 
     fn metadata(&self) -> String {
@@ -255,21 +273,40 @@ impl Theme {
         head
     }
 
+    fn preview_icon(&self, url: Option<&str>) -> Option<String> {
+        let path = url?.strip_prefix("/assets/")?;
+        self.assets.iter().find(|a| a.path == path)?.inline_icon()
+    }
+
     pub(super) fn inline(&self, html: String, surface: &str) -> String {
-        match &self.css {
-            None => html,
-            Some(css) => html
-                .replacen(
-                    "<html ",
-                    &format!(r#"<html data-branded data-surface="{surface}" "#),
-                    1,
-                )
-                .replacen(
-                    "</style>",
-                    &format!("</style>{}<style>{css}</style>", self.document_metadata()),
-                    1,
-                ),
+        if !self.enabled() {
+            return html;
         }
+        // The isolated preview host has no app asset routes. Embed only the
+        // two favicon PNGs there, never a link back to the authenticated host.
+        let head = if surface == "embed" && !self.assets.is_empty() {
+            let icons = Self {
+                icon: self.preview_icon(self.icon.as_deref()),
+                icon_dark: self.preview_icon(self.icon_dark.as_deref()),
+                ..Default::default()
+            };
+            let mut tags = String::new();
+            icons.add_icons(&mut tags);
+            tags
+        } else {
+            self.document_metadata()
+        };
+        let css = self.css.as_deref().unwrap_or_default();
+        html.replacen(
+            "<html ",
+            &format!(r#"<html data-branded data-surface="{surface}" "#),
+            1,
+        )
+        .replacen(
+            "</style>",
+            &format!("</style>{head}<style>{css}</style>"),
+            1,
+        )
     }
 }
 

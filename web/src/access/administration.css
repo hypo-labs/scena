@@ -158,7 +158,7 @@ button.admin-entry { border-radius: var(--radius-control); cursor: pointer; touc
 .admin-action small { display: block; font-weight: 400; margin-top: 5px; }
 .admin-action span { flex: 1; }
 .admin-action[data-critical="true"], .admin-error { color: var(--margin-danger); }
-.admin-actions [data-critical="true"]:enabled { background: var(--margin-danger); border-color: transparent; color: var(--margin-on-action); }
+.admin-actions [data-critical="true"]:enabled { background: var(--margin-danger-fill); border-color: transparent; color: var(--margin-danger-ink); }
 .admin-actions [data-critical="true"]:enabled:focus-visible { outline-color: currentColor; }
 .admin-stack { display: grid; gap: 16px; }
 .admin-drawer .admin-block, .admin-rule { margin: 24px 0; }
@@ -323,3 +323,5 @@ button.admin-org-card > span:first-of-type { flex: 1; }
 @media (prefers-reduced-motion: reduce) {
   .admin-drawer { transition: none; }
 }
+
+.admin-actions [data-critical="true"]:enabled:active { background: var(--margin-danger-pressed); }

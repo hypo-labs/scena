@@ -8,6 +8,9 @@
   --margin-rust: light-dark(#ae421e, #f1b18d);
   --margin-action: light-dark(#593628, #f1b18d);
   --margin-on-action: light-dark(#fffaf4, #321d13);
+  --margin-primary-fill: var(--margin-action);
+  --margin-primary-ink: var(--margin-on-action);
+  --margin-primary-selected: var(--margin-primary-pressed);
   --margin-primary-hover: light-dark(#48291d, #f6c5a8);
   --margin-primary-pressed: light-dark(#3d2116, #f9d4be);
 }

@@ -81,7 +81,7 @@
     --button-padding: .25rem .375rem;
     --button-shadow: none;
     --button-border: transparent;
-    --button-primary-border: var(--margin-action);
+    --button-primary-border: var(--margin-primary-fill);
     --button-primary-shadow: var(--button-shadow);
     --icon-stroke: 1.7;
     --inspect-shadow: inset 0 0 0 1px #122c5477;
@@ -108,6 +108,9 @@
     --margin-accent-ink: var(--margin-on-action);
     --margin-success: light-dark(#35664c, #a6cfb4);
     --margin-danger: light-dark(#9d3122, #ffab96);
+    --margin-danger-fill: var(--margin-danger);
+    --margin-danger-ink: var(--margin-on-action);
+    --margin-danger-pressed: var(--margin-danger-hover);
     --margin-danger-hover: light-dark(#7b2018, #ffbeac);
     --margin-warning: light-dark(#f9ece3, #412b21);
     --notification-agent-bg: light-dark(#dfebe1, #29443b);
@@ -417,13 +420,13 @@
 
   .review-button-primary {
     --button-hover: var(--margin-primary-hover);
-    --button-selected: var(--margin-primary-pressed);
+    --button-selected: var(--margin-primary-selected);
     --button-pressed: var(--margin-primary-pressed);
     font-weight: var(--button-weight);
     border-color: var(--button-primary-border);
     box-shadow: var(--button-primary-shadow);
-    background-color: var(--margin-action);
-    color: var(--margin-on-action);
+    background-color: var(--margin-primary-fill);
+    color: var(--margin-primary-ink);
   }
   .review-button-primary:focus-visible { outline-color: currentColor; }
   .review-button-primary:is(:disabled, [data-disabled], [aria-disabled="true"]) {

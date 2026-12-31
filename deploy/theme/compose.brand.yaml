@@ -1,0 +1,12 @@
+# Copy the brand directory beside the project's first Compose file.
+services:
+  scena:
+    environment:
+      SCENA_BRAND_FILE: /etc/scena/brand/brand.json
+    volumes:
+      - type: bind
+        source: ./brand
+        target: /etc/scena/brand
+        read_only: true
+        bind:
+          create_host_path: false

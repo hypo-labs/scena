@@ -11,11 +11,11 @@ Use the installed CLI as the source of truth. Run `scena --version` and
 
 ## theme
 
-Use `scena-self-host theme` to turn brand inputs into a single deployable
-`theme.css`. This is a skill verb. Do not invoke it as a CLI command.
+Use `scena-self-host theme` to turn brand inputs into a deployable `theme.css`, a
+server-hosted brand directory, or both. This is a skill verb. Do not invoke it as a CLI command.
 
 1. Inspect the target release, access mode and existing deployment. Check
-   support for `SCENA_THEME_FILE`. Preserve existing overrides. Use the matching
+   support for `SCENA_THEME_FILE` and `SCENA_BRAND_FILE`. Preserve existing overrides. Use the matching
    hosting archive's `deploy/theme/orbit.css` and
    [contract](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-self-host.md#brand-a-hosted-instance).
 2. Collect the approved name, square symbol, horizontal logo, dark variants,
@@ -27,9 +27,19 @@ Use `scena-self-host theme` to turn brand inputs into a single deployable
    base64 PNG data URLs. Check image decoding. Remove all sample names and
    artwork. Map light and dark values with `light-dark()` on `:root`. Cover
    type, borders, shadows, focus, hover, pressed, selected, disabled and errors.
+   For server-served assets, use a separate read-only directory with
+   `brand.json` and plain filenames beside it. Follow `deploy/theme/brand`.
+   Set `SCENA_BRAND_FILE` to the manifest path or add `compose.brand.yaml`.
+   Use a square PNG icon and static SVG or PNG logo. Respect the image and
+   SVG limits in the contract. Use transparent artwork for standalone marks.
+   The manifest overrides CSS identity metadata and also works without CSS.
 4. Test on a disposable matching server. Set `SCENA_THEME_FILE` to the absolute
    path or mount the file read-only with `compose.theme.yaml`. Check startup,
    health, stylesheet, browser errors, computed styles, tab title and icons.
+   For file assets verify the returned image bytes, MIME, light/dark switching,
+   manifest, mobile symbol, and that preview cannot fetch app asset paths.
+   Test normal, hover, selected, pressed, disabled and destructive contrast
+   independently for each mode. Remove both variables to test defaults.
    Exercise sign-in, Home, administration, review, canvas, embeds, menus,
    dialogs and public sharing in both modes on desktop and touch. Check text
    contrast (4.5:1), keyboard focus, long names and unchanged artifact content.

@@ -152,7 +152,7 @@ iframe {{ display: block; width: 100%; height: 100%; min-height: 0; border: 0; }
 </body></html>"#
     );
     let assets = if app.theme.enabled() {
-        "img-src data:; font-src data:; "
+        "img-src 'self' data:; font-src data:; "
     } else {
         ""
     };

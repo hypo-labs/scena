@@ -24,7 +24,7 @@
   --margin-focus: light-dark(#4223ce, #dcff98);
   --margin-hover: light-dark(#edeaff, #353163);
   --margin-active: light-dark(#e0dcff, #413b76);
-  --margin-pressed: light-dark(#d4cdff, #504889);
+  --margin-pressed: light-dark(#d4cdff, #494178);
   --margin-selection: light-dark(#caff73, #52479d);
   --margin-scrim: #0b08289c;
   --margin-overlay: #211c5e30;
@@ -39,21 +39,4 @@
   --icon-stroke: 2;
   --dialog-gutter: 24px;
   --motion-control: 120ms;
-}
-
-/* Keep the wordmark out of compact toolbars. */
-@media (min-width: 850px) {
-  .catalog-brand > a::after {
-    content: "Orbit";
-    font: 800 1.35rem/1 var(--font-heading);
-    letter-spacing: -.06em;
-    color: var(--margin-heading);
-  }
-  .catalog-brand > a {
-    display: flex;
-    width: auto;
-    gap: 6px;
-    margin-inline: 0;
-    text-decoration: none;
-  }
 }

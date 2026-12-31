@@ -148,10 +148,13 @@ function AccountMenu({ account, manager }: { account: HostedAccount, manager?: b
 export function CatalogHeader({ account, manager, actions, children }: {
   account?: HostedAccount, manager?: boolean, actions?: ReactNode, children?: ReactNode,
 }) {
+  const { theme } = useReviewTheme()
+  const { logo, icon } = artwork(theme)
   return <header className="catalog-bar flex shrink-0 items-center justify-between">
     <div className="catalog-brand">
     <a href="/" aria-label={instanceName + ' · Home'} className="inline-grid place-items-center rounded-control">
-      <BrandSymbol />
+      {logo && <img src={logo} alt={instanceName} className="catalog-logo" />}
+      {(!logo || icon) && <BrandSymbol />}
     </a>
     <span className="catalog-separator" aria-hidden="true" />
     {children}

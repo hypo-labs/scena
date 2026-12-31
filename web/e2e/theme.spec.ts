@@ -1,3 +1,5 @@
+import { fileURLToPath } from 'node:url'
+import { withHosted } from './hosted-fixture'
 import { expect, test, type Locator } from '@playwright/test'
 import { openMore, withBoard } from './canvas-fixture'
 
@@ -83,43 +85,57 @@ test('keeps Home and canvas typography and action colors consistent in both them
   })
 })
 
-test('maintains readable text on panels, fields and interactive backgrounds', async ({ page, request }) => {
-  await withBoard(request, async origin => {
-    await page.goto(origin)
-    for (const colorScheme of ['light', 'dark'] as const) {
-      await page.emulateMedia({ colorScheme })
-      await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme)
-      const failures = await page.evaluate(() => {
-        // Read resolved sRGB values so the check covers aliases and light-dark().
-        const probe = document.createElement('span')
-        document.body.append(probe)
-        function luminance(token: string) {
-          probe.style.color = 'var(--margin-' + token + ', transparent)'
-          const color = getComputedStyle(probe).color
-          if (!color.startsWith('rgb(')) throw Error('Missing or non-opaque color ' + token)
-          return color.match(/\d+/g)!.reduce((sum, channel, i) => {
-            const c = Number(channel) / 255
-            const linear = c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4
-            return sum + linear * [.2126, .7152, .0722][i]!
-          }, 0)
-        }
-        const failures: string[] = []
-        function check(text: string, backgrounds: string[]) {
-          const ink = luminance(text)
-          for (const surface of backgrounds) {
-            const paper = luminance(surface)
-            if ((Math.max(ink, paper) + .05) / (Math.min(ink, paper) + .05) < 4.5) failures.push(text + ' on ' + surface)
+// These semantic pairs are the public color contract. The browser resolves
+// aliases, CSS layers and light-dark() against the actual served stylesheet.
+const surfaces = ['paper', 'field', 'panel', 'hover', 'active', 'pressed'] as const
+const contrast = {
+  text: surfaces,
+  muted: surfaces,
+  danger: [...surfaces, 'warning'],
+  action: surfaces,
+  rust: ['paper', 'panel', 'hover'],
+  'on-action': ['action'],
+  'primary-ink': ['primary-fill', 'primary-hover', 'primary-selected', 'primary-pressed'],
+  'danger-ink': ['danger-fill', 'danger-hover', 'danger-pressed'],
+  'on-disabled-action': ['disabled-action'],
+} as const
+
+const themes = { Scena: undefined, Orbit: fileURLToPath(new URL('../../deploy/theme/orbit.css', import.meta.url)) }
+for (const [name, file] of Object.entries(themes)) {
+  test(`${name} maintains readable text on panels, fields and interactive backgrounds`, async ({ page, request }) => {
+    await withHosted(request, async origin => {
+      await page.goto(origin)
+      for (const colorScheme of ['light', 'dark'] as const) {
+        await page.emulateMedia({ colorScheme })
+        await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme)
+        const failures = await page.evaluate(pairs => {
+          const probe = document.createElement('span')
+          document.body.append(probe)
+          type Token = keyof typeof contrast | (typeof contrast)[keyof typeof contrast][number]
+          function luminance(token: Token) {
+            probe.style.color = 'var(--margin-' + token + ', transparent)'
+            const color = getComputedStyle(probe).color
+            if (!color.startsWith('rgb(')) throw Error('Missing or non-opaque color ' + token)
+            return color.match(/\d+/g)!.reduce((sum, channel, i) => {
+              const c = Number(channel) / 255
+              const linear = c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4
+              return sum + linear * [.2126, .7152, .0722][i]!
+            }, 0)
           }
-        }
-        for (const ink of ['text', 'muted', 'danger', 'action']) check(ink, ['paper', 'field', 'panel', 'hover', 'active', 'pressed'])
-        check('rust', ['paper', 'panel', 'hover'])
-        check('on-action', ['action', 'primary-hover', 'primary-pressed', 'danger', 'danger-hover'])
-        check('danger', ['warning'])
-        check('on-disabled-action', ['disabled-action'])
-        probe.remove()
-        return failures
-      })
-      expect(failures, colorScheme).toEqual([])
-    }
+          const failures: string[] = []
+          for (const text of Object.keys(pairs) as (keyof typeof contrast)[]) {
+            const ink = luminance(text)
+            for (const surface of pairs[text]) {
+              const paper = luminance(surface)
+              const ratio = (Math.max(ink, paper) + .05) / (Math.min(ink, paper) + .05)
+              if (ratio < 4.5) failures.push(text + ' on ' + surface + ' ' + ratio.toFixed(3))
+            }
+          }
+          probe.remove()
+          return failures
+        }, contrast)
+        expect(failures, colorScheme).toEqual([])
+      }
+    }, file)
   })
-})
+}

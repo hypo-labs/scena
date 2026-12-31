@@ -384,7 +384,7 @@ pub(super) async fn page(Query(query): Query<EmbedQuery>, theme: super::Instance
 html,body{{width:100%;height:100%;margin:0}}
 body{{display:flex;flex-direction:column;background:var(--margin-paper);color:var(--margin-heading);font:.875rem/1.4 var(--font-body,system-ui,sans-serif)}}
 header{{padding:8px;display:flex;align-items:center;gap:8px;justify-content:center}}
-a{{box-sizing:border-box;display:flex;align-items:center;min-height:44px;background:var(--margin-action);color:var(--margin-on-action);text-decoration:none;padding:var(--embed-button-padding,9px 14px);border:var(--line-width,1px) var(--line-style,solid) var(--button-primary-border,transparent);border-radius:var(--button-radius,var(--radius-control,9px));font-weight:var(--button-weight,600);box-shadow:var(--button-primary-shadow,none);overflow-wrap:anywhere}}
+a{{box-sizing:border-box;display:flex;align-items:center;min-height:44px;background:var(--margin-primary-fill);color:var(--margin-primary-ink);text-decoration:none;padding:var(--embed-button-padding,9px 14px);border:var(--line-width,1px) var(--line-style,solid) var(--button-primary-border,transparent);border-radius:var(--button-radius,var(--radius-control,9px));font-weight:var(--button-weight,600);box-shadow:var(--button-primary-shadow,none);overflow-wrap:anywhere}}
 a:hover{{background:var(--margin-primary-hover)}}
 a:active{{background:var(--margin-primary-pressed)}}
 a:focus-visible{{outline:var(--focus-width,2px) solid currentColor;outline-offset:-2px}}

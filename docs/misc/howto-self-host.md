@@ -60,6 +60,58 @@ the theme. CSS can hide controls, change what a person sees or request
 resources where the page policy permits it. Keep secrets, remote imports
 and third-party tracking out of the file. Keep the file under 1 MiB.
 
+### Serve a logo and icon from disk
+
+Set `SCENA_BRAND_FILE` to the absolute path of a JSON manifest. Use it on its
+own to keep the default styles, or alongside `SCENA_THEME_FILE`. The manifest
+replaces all CSS identity comments. Existing CSS-only deployments still work.
+
+Save this example as `brand/brand.json` and put the images beside it.
+
+```json
+{
+  "name": "Orbit",
+  "icon": "icon.png",
+  "logo": "orbit.svg",
+  "logo-dark": "orbit-dark.svg"
+}
+```
+
+Only `name` is required. The logo appears on Home, Administration, sign-in
+and opening screens. Compact headers use the icon when available. The icon
+also supplies the favicon and installed app icon. Add `icon-dark` or
+`logo-dark` to override its light counterpart in dark mode. The installed
+app manifest always uses the base icon. To show just a symbol, supply the
+same transparent artwork for both roles. The name stays available to screen
+readers and in tab titles.
+
+The hosting archive includes a working set. Keep your existing Compose files
+in order and append the brand override. For example, from the project directory,
+
+```sh
+cp -R deploy/theme/brand .
+cp deploy/theme/compose.brand.yaml .
+docker compose -f compose.yaml -f compose.brand.yaml config --quiet
+docker compose -f compose.yaml -f compose.brand.yaml up -d --force-recreate --no-deps scena
+```
+
+Mount a dedicated directory read-only. Use regular files readable by UID 568.
+The manifest accepts up to 16 KiB. Each image can use up to 1 MiB. Use plain
+filenames with lowercase extensions. Paths, URLs and symlinks are rejected.
+
+- Use a square PNG for icons. Logos accept PNG and static SVG.
+- PNGs must be static, at most 4096 pixels per side and 32 MiB decoded.
+- Export SVG with the SVG namespace, a viewBox, shapes, paths, text and
+  presentation attributes. Outline custom fonts. Expand symbols and convert
+  styles to attributes. Scripts, event handlers, external references, embedded
+  images, style blocks, inline styles and `use` elements are unsupported.
+
+At startup Scena reads only the declared files. It serves the images at
+content-based URLs under `/assets/`. Anyone can fetch these images. Scena
+does not serve the manifest file or list the directory. The isolated embed
+prompt embeds the favicon as PNG data. Restart after changes. To revert,
+remove the brand override and recreate the service.
+
 ### Define the identity and styles
 
 ```css
@@ -87,6 +139,13 @@ removes the default artwork. A CSS-only file preserves the Scena identity.
 Custom identities omit the bundled Apple launch images. Installed shortcuts
 can cache older icons.
 
+Set `--margin-primary-fill` and `--margin-primary-ink` to change buttons
+independently of action text. Pair them with `--margin-primary-hover`,
+`--margin-primary-selected` and `--margin-primary-pressed`. Destructive controls
+use `--margin-danger-fill`, `--margin-danger-ink`, `--margin-danger-hover` and
+`--margin-danger-pressed`. Error text keeps `--margin-danger`. Set
+`--brand-header-width` and `--brand-header-height` to size the desktop logo.
+
 Use `light-dark()` for the app's Automatic, Light and Dark settings. Standalone
 pages follow the system. Set variables on `:root` so portaled menus and
 dialogs inherit them too. For a custom font, use `@font-face` with an inline
@@ -112,7 +171,7 @@ use `[data-surface="public"]` and `[data-surface="embed"]` on the root element. 
 The theme leaves authored HTML, drawings, third-party frames, the identity
 provider, local desktop pages and CLI command names alone.
 
-After restarting, check `/healthz` and `/assets/instance.css`. Open a fresh
+After restarting, check `/healthz`, the image URLs and, if configured, `/assets/instance.css`. Open a fresh
 browser session and check sign-in, Home, a review, Canvas and a public link.
 Switch themes, open a dialog, tab through controls and check mobile widths.
 Aim for at least 4.5:1 contrast for normal text in each state. A missing
