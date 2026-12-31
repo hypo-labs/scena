@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { Dialog } from '@base-ui/react/dialog'
 import { FileText, PanelsTopLeft, SquareCheck } from 'lucide-react'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -170,9 +171,9 @@ function SelectionDialog({ snapshot, eligible, account, cancel, reconcile, finis
         <Dialog.Popup initialFocus={cancelButton} className="identity-popup w-full min-w-0 max-w-[440px] rounded-surface border border-solid border-border bg-panel outline-none">
           <Dialog.Title className="review-heading m-0">{label}?</Dialog.Title>
           <Dialog.Description className="my-3 text-sm leading-relaxed text-muted">
-            Permanently removes {count === 1 ? 'this item' : 'these items'} and associated review data from Scena and every canvas.
+            Permanently removes {count === 1 ? 'this item' : 'these items'} and associated review data from {instanceName} and every canvas.
             {html && ' Original HTML files stay on disk.'}
-            {canvas && ' Unselected artifacts and canvases stay in Scena.'}
+            {canvas && ` Unselected artifacts and canvases stay in ${instanceName}.`}
           </Dialog.Description>
           <ul className="m-0 max-h-[23dvh] list-none overflow-y-auto border-0 border-y border-solid border-border p-0 text-sm">
             {snapshot.map(item => <li key={item.key} className="flex items-center gap-2.5 py-2.5">

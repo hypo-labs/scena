@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { useEffect, useRef, useState } from 'react'
 import { Server, Laptop, MessagesSquare, Layers } from 'lucide-react'
 import type { ReactNode } from 'react'
@@ -160,7 +161,7 @@ export function TransferPanel({ onClose, onChanged, phone }: { onClose: () => vo
     {data && <>
       <p className="m-0 text-sm leading-relaxed text-muted">
         {hosted ? 'The hosted instance now handles comments and revisions. Publish changes from this computer to the same review.' :
-          pending ? busy ? 'Replies and revisions pause while Scena copies and verifies the history.' :
+          pending ? busy ? `Replies and revisions pause while ${instanceName} copies and verifies the history.` :
             'Your local history is safe. Retry resumes the same transfer. Cancel to reopen local replies.' :
             'Move this review, its discussion and earlier revisions to a hosted instance.'}
       </p>

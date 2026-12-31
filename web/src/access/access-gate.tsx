@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { ArrowRight } from 'lucide-react'
 import { useLayoutEffect, useRef } from 'react'
 import type { ComponentProps, ReactNode } from 'react'
@@ -8,12 +9,12 @@ export function AccessGate({ heading, emphasis, description, children }: {
 }) {
   const title = useRef<HTMLHeadingElement>(null)
   useLayoutEffect(() => {
-    document.title = 'Scena'
+    document.title = instanceName
     title.current?.focus({ preventScroll: true })
   }, [heading, emphasis])
 
   return <div className="access-gate-scroll">
-    <main className="access-gate">
+    <main data-surface="access" className="access-gate">
       <section className="access-gate-content" aria-labelledby="access-heading">
         <BrandLockup />
         <h1 id="access-heading" ref={title} tabIndex={-1}>{heading}{emphasis && <> <em>{emphasis}</em></>}</h1>

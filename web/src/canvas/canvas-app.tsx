@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { createPortal } from 'react-dom'
 import { Dialog } from '@base-ui/react/dialog'
 import { Menu } from '@base-ui/react/menu'
@@ -9,9 +10,7 @@ import {
 } from 'lucide-react'
 import { Button, buttonClass, IconButton, TextField } from '../ui/controls'
 import type { Session } from '../access/hosted-api'
-import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
-import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
-import { ThemeMenu, ThemeOptions, useReviewTheme } from '../ui/review-theme'
+import { BrandSymbol, ThemeMenu, ThemeOptions, useReviewTheme } from '../ui/review-theme'
 import { MenuItem, MenuPopup } from '../ui/menu'
 import { usePageTitle } from '../use-page-title'
 import { requestId } from '../request-id'
@@ -1428,13 +1427,13 @@ export function CanvasApp({ id, session, onSessionEnded, renderAccess, visit, na
 
   if (!capture && !board && sync.access && renderAccess) return renderAccess(id, async () => sync.refresh())
 
-  return <div className="canvas-app" inert={opening} data-focus={focused || undefined} data-capture={capture || undefined} data-zen={zen || undefined}>
+  return <div data-surface="canvas" className="canvas-app" inert={opening} data-focus={focused || undefined} data-capture={capture || undefined} data-zen={zen || undefined}>
     {deleting && <DeleteResourceDialog resource={deleting} session={session} onSessionEnded={onSessionEnded}
       onCancel={() => setDeleting(undefined)} onDeleted={() => finishDeletion(deleting)} />}
     {!capture && <header className="canvas-header">
-      {shared ? <img src={theme === 'dark' ? darkSymbol : lightSymbol} alt="Scena" width={26} height={22} /> :
-        <a href="/" className="canvas-home" aria-label="Scena catalog">
-          <img src={theme === 'dark' ? darkSymbol : lightSymbol} alt="" width={26} height={22} />
+      {shared ? <BrandSymbol /> :
+        <a href="/" className="canvas-home" aria-label={instanceName + ' catalog'}>
+          <BrandSymbol decorative />
         </a>}
       <CanvasPath parents={visit.parents} title={board?.title || 'Canvas'} open={navigation.open} />
       {board && !canEdit && <span className="canvas-role">{board.role === 'commenter' ? 'Can comment' : 'View only'}</span>}

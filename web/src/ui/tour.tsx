@@ -1,10 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
-import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
 import { profileTour, rememberTour } from '../local-preferences'
 import { Button } from './controls'
-import { useReviewTheme } from './review-theme'
+import { BrandSymbol } from './review-theme'
 
 type Surface = 'review' | 'canvas'
 type Phase = 'invite' | 'active' | 'off'
@@ -120,7 +118,6 @@ function position(tip: HTMLElement, ring: HTMLElement, anchor: HTMLElement | und
 }
 
 export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, total: number }) {
-  const { theme } = useReviewTheme()
   const tip = useRef<HTMLDivElement>(null)
   const ring = useRef<HTMLDivElement>(null)
   const [moved, setMoved] = useState(false)
@@ -205,7 +202,7 @@ export function Tour({ tour, step, total }: { tour: TourState, step: TourStep, t
     <div ref={ring} hidden={invite} aria-hidden="true" className={invite ? 'hidden' : 'tour-ring'} />
     <div role="region" aria-label={title} ref={tip} className="pointer-events-auto fixed overflow-auto rounded-surface border border-solid border-border bg-panel px-3 py-2 text-sm text-ink shadow-lift">
       <div className="flex items-center gap-2">
-        <img alt="" width={20} height={17} src={theme === 'dark' ? darkSymbol : lightSymbol} />
+        <BrandSymbol small decorative />
         <strong className="flex-1">{title}</strong>
         {step.movable && <Button onClick={() => setMoved(value => !value)}>Move tip</Button>}
         {invite ? <>

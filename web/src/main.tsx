@@ -1,3 +1,4 @@
+import { instanceName } from './instance'
 import { CanvasApp } from './canvas/route'
 import { HostedApp } from './access/hosted-app'
 import { authenticated } from './access/hosted-api'
@@ -27,7 +28,7 @@ function PreferenceNotice() {
 export function render() {
   createRoot(document.getElementById('root')!).render(
     <ReviewTheme>
-      <OpeningScreen label={board ? 'Opening canvas…' : isReview ? 'Opening review…' : 'Opening Scena…'}>
+      <OpeningScreen label={board ? 'Opening canvas…' : isReview ? 'Opening review…' : `Opening ${instanceName}…`}>
         {authenticated && !capture ? <HostedApp review={isReview} board={board} /> :
           board ? <CanvasApp id={board} /> : isReview ? <ReviewApp /> : <CatalogApp />}
       </OpeningScreen>

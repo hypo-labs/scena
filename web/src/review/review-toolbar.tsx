@@ -4,11 +4,9 @@ import type { Role } from '../access/hosted-api'
 import type { HostedAccount } from '../access/hosted-app'
 import type { ReactNode, RefObject } from 'react'
 import type { PreviewBridge } from '../preview/use-preview-bridge'
-import darkSymbol from '../assets/scena-symbol-dark.svg?no-inline'
-import lightSymbol from '../assets/scena-symbol-light.svg?no-inline'
 import { menuItem, MenuItem, MenuPopup } from '../ui/menu'
 import { buttonClass, Button, Icon, IconButton } from '../ui/controls'
-import { ThemeOptions, useReviewTheme } from '../ui/review-theme'
+import { BrandSymbol, ThemeOptions } from '../ui/review-theme'
 import { guest } from './guest-access'
 import { hosted, localReview } from './use-review'
 import type { Snapshot } from './use-review'
@@ -69,7 +67,6 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
                                 account, embedded, role, canManageAccess, onAccess,
                                 onTour, onExpand, onThreads, onIdentity, onInspect, hidden, mobileOptions, notifications, selectionAction, onText, onResume }: ReviewToolbarProps) {
   const inspecting = bridge.mode !== 'browse'
-  const { theme } = useReviewTheme()
   const labelClass = embedded ? 'review-embedded-label' : phone ? 'hidden' : ''
   const comment = embedded ? 'Select element' : 'Comment'
   const cta = !embedded && phone && !expanded
@@ -94,7 +91,7 @@ export function ReviewToolbar({ bridge, phone, expanded, revision, inspectButton
         'focus-visible:[&>svg]:bg-active focus-visible:[&>svg]:text-ink focus-visible:[&>svg]:outline ' +
         'focus-visible:[&>svg]:outline-2 focus-visible:[&>svg]:outline-offset-1 ' +
         'focus-visible:[&>svg]:[outline-color:var(--margin-focus)] motion-safe:[&>svg]:transition-colors'}>
-      {cta && <><img alt="" width={20} height={17} src={theme === 'dark' ? darkSymbol : lightSymbol} />Review</>}
+      {cta && <><BrandSymbol small decorative />Review</>}
       <Icon name={expanded ? 'down' : 'up'} />
     </Button>
   return <footer aria-label="Review controls" data-ui data-review-occluder data-reveal-boundary

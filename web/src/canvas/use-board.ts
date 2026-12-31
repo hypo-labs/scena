@@ -1,3 +1,4 @@
+import { customIdentity, instanceName } from '../instance'
 import { authorHeaders } from '../author-key'
 import { boardReviewHeaders, draftStorageKey, drawingStorageKey, shared, shareHeaders } from './share'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
@@ -107,7 +108,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
     const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = 'scena-unsaved-drawing-edits.json'
+    link.download = customIdentity ? 'unsaved-drawing-edits.json' : 'scena-unsaved-drawing-edits.json'
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
@@ -324,7 +325,7 @@ export function useBoard(id: string, capture: boolean, session?: Session, onSess
             persistDrawingQueue()
             const addedCanvas = applicable.some(change => change.after?.kind === 'canvas' && !change.before)
             setNotice(addedCanvas && response.status === 400 ? 'Could not add this canvas. Check for a circular link.' :
-              response.status === 422 ? 'Manage access to the artifact before adding it to this canvas.' : response.status === 403 ? 'Your canvas access changed.' : 'Scena could not save this edit.')
+              response.status === 422 ? 'Manage access to the artifact before adding it to this canvas.' : response.status === 403 ? 'Your canvas access changed.' : `${instanceName} could not save this edit.`)
             await snapshot()
             continue
           }

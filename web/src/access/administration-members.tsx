@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { useEffect, useRef, useState } from 'react'
 import { UserMinus } from 'lucide-react'
 import { Button, Select, TextField } from '../ui/controls'
@@ -89,7 +90,7 @@ export function AddAccounts({ org, roster, account, data, busy, error, close, sa
 }
 
 export function RemovalNote() {
-  return <Note warning>Removed members lose organization access. Direct grants remain. Scena skips future automatic joins
+  return <Note warning>Removed members lose organization access. Direct grants remain. {instanceName} skips future automatic joins
     and revokes pending invitations for this organization. You can add these accounts again.</Note>
 }
 

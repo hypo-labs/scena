@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { Dialog } from '@base-ui/react/dialog'
 import { FileCheck2, Upload } from 'lucide-react'
 import { useRef, useState, type ReactNode } from 'react'
@@ -82,7 +83,7 @@ export function ImportDialog({ destination, organizationId, onImport, onCancel }
 
   return <CatalogDialog title="Import HTML" pending={pending} onCancel={onCancel}>
     <Dialog.Description className="text-sm text-muted [overflow-wrap:anywhere]">
-      Scena saves a copy {destination ? <>in <strong>{destination}</strong></> : 'on this computer'}. Later edits to the original file won’t change this copy.
+      {instanceName} saves a copy {destination ? <>in <strong>{destination}</strong></> : 'on this computer'}. Later edits to the original file won’t change this copy.
     </Dialog.Description>
     <form onSubmit={async event => {
       event.preventDefault()

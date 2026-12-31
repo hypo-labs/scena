@@ -92,7 +92,7 @@ function PublishedPlayer() {
     } catch (error) { setError(error instanceof Error ? error.message : 'Export failed.') }
     finally { setExporting(false) }
   }
-  return <main className="published-slides" data-download={publication?.allow_download || undefined} tabIndex={0} onKeyDown={event => {
+  return <main data-surface="slides" className="published-slides" data-download={publication?.allow_download || undefined} tabIndex={0} onKeyDown={event => {
     if (event.target instanceof HTMLSelectElement) return
     if (event.key === 'ArrowRight') { event.preventDefault(); next() }
     if (event.key === 'ArrowLeft') { event.preventDefault(); back() }

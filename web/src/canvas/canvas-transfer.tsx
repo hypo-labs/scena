@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Download, FileUp, Image, Library, Plus } from 'lucide-react'
 import type { DragEvent } from 'react'
@@ -436,7 +437,7 @@ export function useCanvasTransfer(props: Props) {
         }} />
         {!incoming && <label>Drawing JSON<textarea value={source} placeholder="Paste an Excalidraw scene" onChange={event => setSource(event.target.value)} spellCheck={false} /></label>}
         {incoming !== undefined && <p className="canvas-transfer-summary">{parseDrawing(incoming).elements.length} elements ready to import.</p>}
-        {local && !homeHeaders().Authorization && <p>Open this canvas from Scena Home to import a drawing into a new canvas.</p>}
+        {local && !homeHeaders().Authorization && <p>Open this canvas from {instanceName} Home to import a drawing into a new canvas.</p>}
         <label>Open in<Select value={destination} onChange={event => setDestination(event.target.value as typeof destination)}><option value="insert">Current canvas</option><option value="new" disabled={shared || local && !homeHeaders().Authorization}>New canvas</option></Select></label>
         {destination === 'new' && <label>Canvas name<TextField value={newTitle} onChange={event => setNewTitle(event.target.value)}/></label>}
         <label className="canvas-transfer-check"><input type="checkbox" checked={importBackground} onChange={event => setImportBackground(event.target.checked)}/> Use drawing background</label>
@@ -451,12 +452,12 @@ export function useCanvasTransfer(props: Props) {
         <label className="canvas-transfer-check"><input type="checkbox" checked={background} onChange={event => { setBackground(event.target.checked); setExportPreview('') }}/> Background</label>
         <label className="canvas-transfer-check"><input type="checkbox" checked={dark} onChange={event => { setDark(event.target.checked); setExportPreview('') }}/> Dark appearance</label>
         <label className="canvas-transfer-check"><input type="checkbox" checked={embedded} onChange={event => setEmbedded(event.target.checked)}/> Embed editable drawing data</label>
-        <label className="canvas-transfer-check"><input type="checkbox" checked={watermark} onChange={event => { setWatermark(event.target.checked); setExportPreview('') }}/> Scena watermark</label>
+        <label className="canvas-transfer-check"><input type="checkbox" checked={watermark} onChange={event => { setWatermark(event.target.checked); setExportPreview('') }}/> {instanceName} watermark</label>
         {dimensions && <p className="canvas-transfer-summary">{dimensions}{pixels > clipboardMaxPixels && format === 'png' ? ' · Tiled export. Clipboard image is reduced.' : ''}</p>}
         <Button variant="surface" size="form" disabled={pending || !drawingTargets.length} onClick={() => void run(previewExport)}><Image/> Preview</Button>
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: drawingImage generates the SVG locally from drawing objects. */}
         {exportPreview && <div className="canvas-transfer-preview" dangerouslySetInnerHTML={{ __html: exportPreview }} />}</>}
-        {!!omitted && <p className="canvas-transfer-summary">{omitted} HTML artifact or nested canvas card{omitted === 1 ? '' : 's'} will be omitted. Use Scena capture for those previews.</p>}
+        {!!omitted && <p className="canvas-transfer-summary">{omitted} HTML artifact or nested canvas card{omitted === 1 ? '' : 's'} will be omitted. Use {instanceName} capture for those previews.</p>}
         <div className="canvas-transfer-row"><Button variant="primary" size="form" disabled={pending || !drawingTargets.length} onClick={() => void run(() => exportFile())}><Download/> Download</Button><Button variant="surface" size="form" disabled={pending || !drawingTargets.length} onClick={() => void run(() => exportFile(true))}>Copy {format === 'png' ? 'image' : format === 'svg' ? 'SVG' : 'Excalidraw'}</Button></div>
         {format === 'excalidraw' && scope === 'all' && <div className="canvas-transfer-row"><Button variant="surface" size="form" disabled={pending || !drawingTargets.length} onClick={() => void run(() => exportFile(false, 'new'))}>Save as…</Button>{file && <Button variant="surface" size="form" disabled={pending} onClick={() => void run(() => exportFile(false, 'active'))}>Save active file</Button>}</div>}
         {selection.some(item => item.text) && <Button variant="surface" size="form" disabled={pending} onClick={() => void run(copyText)}>Copy text / diagram source</Button>}

@@ -951,7 +951,7 @@ export function ReviewSurface({ state, account, onObserve, embedded }: {
         setView({ page: 'compose' })
       }} />
   </div>
-  return <div ref={shell} className={'review-shell' + (embedded ? ' review-embedded' : '')}>
+  return <div data-surface="review" ref={shell} className={'review-shell' + (embedded ? ' review-embedded' : '')}>
     <Stage ref={element => { stage.current = element }} className="review-stage relative isolate min-h-0 flex-1" onKeyDown={onKeyDown}
       style={transferOpen ? phone ? { gridTemplateRows: 'auto minmax(0,1fr)' } : { gridTemplateColumns: 'minmax(0,1fr) minmax(340px,400px)' } : undefined}>
       {connect && toolbar}

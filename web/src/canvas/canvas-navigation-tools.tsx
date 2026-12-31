@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import { setCanvasLanguage, useCanvasLanguage } from './canvas-language'
@@ -120,7 +121,7 @@ export function ViewSettings({ settings, update, count, dimensions, background, 
           <option value="zoom">{t("Zoom")}</option><option value="pan">{t("Pan")}</option>
         </select>
       </label>
-      <label className="canvas-view-field"><span>{t("Keyboard shortcuts")}</span><select aria-label={t("Keyboard layout")} value={settings.keymap} onChange={event => update({ keymap: event.target.value as ViewPreferences['keymap'] })}><option value="scena">Scena (0 fits)</option><option value="excalidraw">Excalidraw (0 erases)</option></select></label>
+      <label className="canvas-view-field"><span>{t("Keyboard shortcuts")}</span><select aria-label={t("Keyboard layout")} value={settings.keymap} onChange={event => update({ keymap: event.target.value as ViewPreferences['keymap'] })}><option value="scena">{instanceName} (0 fits)</option><option value="excalidraw">Excalidraw (0 erases)</option></select></label>
       <label className="canvas-view-field"><span>{t('Language')}</span><select aria-label={t('Language')} value={locale} onChange={event => setCanvasLanguage(event.target.value as CanvasLanguage)}><option value="en">English</option><option value="pt-BR">Português (Brasil)</option><option value="es">Español</option><option value="ar">العربية</option></select></label>
     </div>
     <div className="canvas-view-stats">
