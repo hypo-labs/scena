@@ -185,7 +185,7 @@ function SelectionDialog({ snapshot, eligible, account, cancel, reconcile, finis
           {changed && !pending && <p role="alert">Items changed. Cancel and check your selection.</p>}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button ref={cancelButton} size="form" onClick={cancel} disabled={pending}>Cancel</Button>
-            <Button size="form" variant="primary" className="catalog-confirm" onClick={confirm} disabled={pending || changed}>
+            <Button size="form" variant="danger" onClick={confirm} disabled={pending || changed}>
               {pending ? 'Deleting…' : label}
             </Button>
           </div>

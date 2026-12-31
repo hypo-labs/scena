@@ -226,7 +226,7 @@ export function DeleteConfirmation({ count, pending, onCancel, onConfirm }: Extr
     </div>
     <div className="flex shrink-0 flex-wrap justify-end gap-1 px-2.5 py-1.5">
       <Button onClick={onCancel} disabled={pending}>Cancel</Button>
-      <Button variant="primary" onClick={onConfirm} disabled={pending}>{pending ? 'Deleting…' : count === undefined ? 'Delete message' : 'Delete thread'}</Button>
+      <Button variant="danger" onClick={onConfirm} disabled={pending}>{pending ? 'Deleting…' : count === undefined ? 'Delete message' : 'Delete thread'}</Button>
     </div>
   </>
 }

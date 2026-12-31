@@ -264,7 +264,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
       </div>
       <div className="flex shrink-0 flex-wrap justify-end gap-1 px-2.5 py-1.5">
         <Button onClick={cancel}>Cancel</Button>
-        <Button variant="primary" onClick={() => { cancel(); onDelete(deleting.index) }}>{deleteLabel}</Button>
+        <Button variant="danger" onClick={() => { cancel(); onDelete(deleting.index) }}>{deleteLabel}</Button>
       </div>
     </> : agentRequest ?? composer}
   </dialog>

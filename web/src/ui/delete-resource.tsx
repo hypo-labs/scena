@@ -80,7 +80,7 @@ export function DeleteResourceDialog({ resource, session, onCancel, onDeleted, o
           {error && <p role="alert" className="text-sm">{error}</p>}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button ref={cancel} onClick={onCancel} disabled={pending}>Cancel</Button>
-            <Button variant="primary" onClick={confirm} disabled={pending}>{pending ? 'Deleting…' : 'Delete ' + resource.kind}</Button>
+            <Button variant="danger" onClick={confirm} disabled={pending}>{pending ? 'Deleting…' : 'Delete ' + resource.kind}</Button>
           </div>
         </Dialog.Popup>
       </Dialog.Viewport>

@@ -152,9 +152,9 @@ iframe {{ display: block; width: 100%; height: 100%; min-height: 0; border: 0; }
 </body></html>"#
     );
     let assets = if app.theme.enabled() {
-        "img-src 'self' data:; font-src data:; "
+        format!("img-src {}; font-src data:; ", app.theme.image_sources())
     } else {
-        ""
+        String::new()
     };
     let policy = format!(
         "default-src 'none'; {assets}style-src 'unsafe-inline'; frame-src {preview}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"

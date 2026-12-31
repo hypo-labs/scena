@@ -101,6 +101,16 @@ for (const css of [undefined, orbit]) {
       await expect(header.getByRole('img')).toHaveAttribute('src', icon)
       await expect(header.getByRole('img')).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+      await page.goto(origin + '/slides/00000000-0000-4000-8000-000000000000')
+      await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', icon)
+      await page.evaluate(async () => {
+        const image = new Image()
+        image.src = document.querySelector<HTMLLinkElement>('link[rel="icon"]')!.href
+        await image.decode()
+      })
+      await page.goto(preview + '/preview/embed-provider?url=https://www.youtube-nocookie.com/embed/abc')
+      await expect(page.locator('link[rel="icon"]').first()).toHaveAttribute('href', /^data:image\/png;base64,/)
+      await expect(page.locator('[href^="/assets/brand-"]')).toHaveCount(0)
     }, css, brand)
   })
 }

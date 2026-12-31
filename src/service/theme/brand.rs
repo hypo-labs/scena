@@ -152,7 +152,7 @@ fn svg(data: &[u8]) -> Result<()> {
                 "unsupported SVG attribute {name}"
             );
             let value = a.value().trim().to_ascii_lowercase();
-            if value.contains("url") || value.contains('\\') || value.contains("/*") {
+            if value.contains("url(") || value.contains('\\') || value.contains("/*") {
                 ensure!(
                     value
                         .strip_prefix("url(#")
@@ -308,6 +308,7 @@ mod tests {
     #[test]
     fn logos_are_static_svg_documents() {
         assert!(svg(SVG).is_ok());
+        assert!(svg(br#"<svg xmlns="http://www.w3.org/2000/svg"><path id="curl" fill="burlywood"/></svg>"#).is_ok());
         for content in [
             "<script/>",
             "<path onclick='x'/>",

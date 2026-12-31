@@ -109,6 +109,7 @@ Pass these flags to `scena serve` or set their environment equivalents. An expli
 | `--listen` | `SCENA_LISTEN` | Binds the server to a socket address, such as `0.0.0.0:8787`. |
 | `--data-dir` | `SCENA_DATA_DIR` | Selects a dedicated SQLite directory on a persistent volume. |
 | Environment only | `SCENA_DATABASE_URL` or `SCENA_DATABASE_URL_FILE` | PostgreSQL connection URL or the path to a secret file containing it. Set only one. |
+| — | `SCENA_BRAND_FILE` | Loads a JSON file with the instance name, icons and logos at startup. Works with or without a theme. |
 | — | `SCENA_THEME_FILE` | Loads a trusted [instance theme](/docs/deploy/#brand-a-hosted-instance) at startup. |
 | `--public-url` | `SCENA_PUBLIC_URL` | Sets the app URL used by the browser and CLI. |
 | `--preview-origin` | `SCENA_PREVIEW_ORIGIN` | Sets the separate origin that serves sandboxed previews. |

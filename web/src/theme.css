@@ -428,8 +428,17 @@
     background-color: var(--margin-primary-fill);
     color: var(--margin-primary-ink);
   }
-  .review-button-primary:focus-visible { outline-color: currentColor; }
-  .review-button-primary:is(:disabled, [data-disabled], [aria-disabled="true"]) {
+  .review-button-danger {
+    --button-hover: var(--margin-danger-hover);
+    --button-selected: var(--margin-danger-pressed);
+    --button-pressed: var(--margin-danger-pressed);
+    font-weight: var(--button-weight);
+    border-color: transparent;
+    background-color: var(--margin-danger-fill);
+    color: var(--margin-danger-ink);
+  }
+  :is(.review-button-primary, .review-button-danger):focus-visible { outline-color: currentColor; }
+  :is(.review-button-primary, .review-button-danger):is(:disabled, [data-disabled], [aria-disabled="true"]) {
     border-color: var(--margin-disabled-action);
     background-color: var(--margin-disabled-action);
     color: var(--margin-on-disabled-action);

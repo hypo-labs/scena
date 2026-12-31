@@ -139,3 +139,47 @@ for (const [name, file] of Object.entries(themes)) {
     }, file)
   })
 }
+
+test('single and bulk delete confirmations use destructive button states', async ({ page, request }) => {
+  await withBoard(request, async (origin, board) => {
+    await page.goto(origin)
+    await page.evaluate(() => {
+      for (const [state, color] of Object.entries({ fill: '#620000', hover: '#780000', pressed: '#900000', ink: '#fffafa' })) {
+        document.documentElement.style.setProperty('--margin-danger-' + state, color)
+      }
+    })
+    await page.getByRole('button', { name: 'Options for ' + board.title }).click()
+    await page.getByRole('menuitem', { name: 'Delete canvas' }).click()
+    const dialog = page.getByRole('dialog')
+    const single = dialog.getByRole('button', { name: 'Delete canvas' })
+    await page.mouse.move(0, 0)
+    await expect(single).toHaveCSS('background-color', 'rgb(98, 0, 0)')
+    await expect(single).toHaveCSS('color', 'rgb(255, 250, 250)')
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: 'Select items' }).click()
+    await page.getByRole('button', { name: 'Select ' + board.title }).click()
+    await page.getByRole('button', { name: 'Delete selected items' }).click()
+    const bulk = page.getByRole('button', { name: 'Delete 1 canvas' })
+    await page.mouse.move(0, 0)
+    await expect(bulk).toHaveCSS('background-color', 'rgb(98, 0, 0)')
+    await bulk.hover()
+    await expect(bulk).toHaveCSS('background-color', 'rgb(120, 0, 0)')
+    let resume!: () => void
+    const gate = new Promise<void>(resolve => { resume = resolve })
+    await page.route('**/api/boards/*/delete', async route => {
+      await gate
+      await route.fulfill({ status: 503 })
+    })
+    try {
+      await page.mouse.down()
+      await expect(bulk).toHaveCSS('background-color', 'rgb(144, 0, 0)')
+      await page.mouse.up()
+      const busy = page.getByRole('button', { name: 'Deleting…' })
+      await expect(busy).toBeDisabled()
+      await expectPrimaryColors(busy, 'disabled')
+    } finally {
+      resume()
+    }
+    await expect(page.getByRole('alert')).toContainText('Confirmed 0 of 1')
+  })
+})

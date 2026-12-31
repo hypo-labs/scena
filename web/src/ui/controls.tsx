@@ -10,6 +10,7 @@ export const buttonClass = 'review-button max-w-full touch-manipulation [overflo
 
 const variants = {
   ghost: '',
+  danger: 'review-button-danger',
   primary: 'review-button-primary',
   surface: 'review-button-surface',
 }

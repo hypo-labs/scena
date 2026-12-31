@@ -111,6 +111,14 @@ impl Theme {
         }
     }
 
+    pub(super) fn image_sources(&self) -> &'static str {
+        if self.assets.is_empty() {
+            "data:"
+        } else {
+            "'self' data:"
+        }
+    }
+
     pub(super) fn enabled(&self) -> bool {
         self.css.is_some() || self.identity()
     }

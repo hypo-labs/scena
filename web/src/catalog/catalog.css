@@ -356,12 +356,6 @@
   .catalog-selection strong { font-weight: 650; margin-right: 14px; }
   .catalog-selection button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; min-width: 44px; }
   .catalog-selection button:last-child:enabled { --button-hover: var(--margin-warning); color: var(--margin-danger); }
-  .review-button.catalog-confirm:enabled {
-    --button-hover: var(--margin-danger-hover);
-    --button-pressed: var(--margin-danger-pressed);
-    background-color: var(--margin-danger-fill);
-    color: var(--margin-danger-ink);
-  }
   @media (max-width: 460px) {
     .catalog-tools .catalog-sort { width: 44px; justify-content: center; }
     .catalog-tools .catalog-sort span, .catalog-tools .catalog-sort svg:last-of-type { display: none; }
