@@ -11,7 +11,7 @@ import type { APIRequestContext } from '@playwright/test'
 
 const binary = fileURLToPath(new URL('../../target/debug/scena', import.meta.url))
 
-export async function withHosted(request: APIRequestContext, run: (origin: string, preview: string) => Promise<void>) {
+export async function withHosted(request: APIRequestContext, run: (origin: string, preview: string) => Promise<void>, themeFile?: string) {
   const socket = createServer().listen(0, '127.0.0.1')
   await once(socket, 'listening')
   const address = socket.address()
@@ -24,7 +24,7 @@ export async function withHosted(request: APIRequestContext, run: (origin: strin
   const preview = 'http://localhost:' + address.port
   const data = mkdtempSync(join(tmpdir(), 'scena-hosted-e2e-'))
   const server = spawn(binary, ['serve', '--listen', listen, '--data-dir', data,
-    '--public-url', origin, '--preview-origin', preview], { env: scenaEnv, stdio: ['ignore', 'ignore', 'pipe'] })
+    '--public-url', origin, '--preview-origin', preview], { env: themeFile ? { ...scenaEnv, SCENA_THEME_FILE: themeFile } : scenaEnv, stdio: ['ignore', 'ignore', 'pipe'] })
   let spawnError: Error | undefined
   let stderr = ''
   server.once('error', error => { spawnError = error })
