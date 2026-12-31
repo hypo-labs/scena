@@ -1,6 +1,7 @@
 {
   "url": "http://127.0.0.1:57829/boards/fadc8552-9152-4af4-b3e1-8f77688288fd",
   "fps": 60,
+  "ready": "text=Show the total before payment.",
   "preferences": {
     "scena/display-name": "Mia Chen",
     "scena/review-theme": "dark",

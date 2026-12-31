@@ -1,6 +1,7 @@
 {
   "url": "http://127.0.0.1:57829/reviews/49595762-994e-4a31-81f4-da6771ec8957",
   "fps": 60,
+  "ready": "[data-tour=expand]",
   "preferences": {
     "scena/display-name": "Mia Chen",
     "scena/review-theme": "light",

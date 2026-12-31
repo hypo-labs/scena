@@ -4,7 +4,7 @@
 set -eu
 scripts=$(cd "${DEMO_SCRIPTS:?Set DEMO_SCRIPTS to the demo scripts directory}" && pwd)
 if [[ ! -x "$scripts/record" || ! -f "$scripts/interactions.mjs" ]]; then
-  echo "Use the interactive demo recorder from Dotfiles b68c602 or later." >&2
+  echo "Use the interactive demo recorder from Dotfiles 13ee648 or later." >&2
   exit 2
 fi
 cd "$(dirname "$0")"
