@@ -1,7 +1,4 @@
 .canvas-app {
-  /* Preserve the colors of older drawings that omit an explicit style. */
-  --drawing-stroke: light-dark(#593628, #f1b18d);
-  --drawing-text: light-dark(#382820, #f5ebe2);
   --canvas-bar-height: 50px;
   --canvas-control: 44px;
   --canvas-safe-bottom: env(safe-area-inset-bottom);

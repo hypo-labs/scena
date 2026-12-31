@@ -46,6 +46,9 @@ test('applies the packaged identity to hosted controls and leaves the artifact a
     await expect(page.locator('.canvas-shape-label')).toHaveCSS('color', 'rgb(245, 235, 226)')
     await expect(page.locator('.canvas-stage')).toHaveCSS('background-color', 'rgb(17, 16, 41)')
     await expect(page.locator('.canvas-dock-bottom')).toHaveCSS('border-radius', '20px')
+    await page.goto(origin)
+    await expect(page.locator('.canvas-map rect[stroke="var(--drawing-stroke)"]')).toHaveCSS('stroke', 'rgb(241, 177, 141)')
+    await expect(page.locator('.canvas-map text')).toHaveCSS('fill', 'rgb(245, 235, 226)')
     const html = '<!doctype html><title>Scena samples</title><p>Original</p>'
     const result = await request.post(origin + '/api/publish', { data: { title: 'Scena samples', html } })
     await page.goto(origin + '/reviews/' + (await result.json()).review_id)

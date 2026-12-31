@@ -35,7 +35,7 @@ function PreviewObject({ object, byId, board }: {
   object: CanvasObject, byId: Map<string, CanvasObject>, board: string,
 }) {
   const { x, y, w, h } = worldBounds(object, byId)
-  const color = safeColor(object.color) ?? 'var(--margin-action)'
+  const color = safeColor(object.color) ?? 'var(--drawing-stroke)'
   const mark = line(object) || ['draw', 'rect', 'ellipse', 'diamond'].includes(object.kind)
   if (line(object) || object.kind === 'draw') return <Mark {...markProps(object, byId)} />
   const text = object.text || (object.kind === 'artifact' ? 'HTML artifact' : object.kind === 'canvas' ? 'Canvas' : object.kind === 'embed' ? 'Link' : '')
@@ -68,7 +68,7 @@ function PreviewObject({ object, byId, board }: {
           fill={fill} stroke={object.kind === 'note' ? 'none' : color} strokeWidth={2} />}
       {text && <svg width={w} height={h} overflow="hidden">
         <text x={inset} y={inset + font} fontSize={font} fill={safeColor(object.style?.text_color) ??
-          (object.kind === 'note' ? '#382820' : 'var(--margin-heading)')}>
+          (object.kind === 'note' ? '#382820' : 'var(--drawing-text)')}>
           {lines.map((part, index) => <tspan key={index} x={inset} dy={index ? font * 1.2 : 0}>{part}</tspan>)}
         </text>
       </svg>}

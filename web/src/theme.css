@@ -70,6 +70,9 @@
     --type-panel: 650 1.125rem/1.15 var(--font-body);
     --type-section: 650 var(--text-base)/1.25 var(--font-body);
     --title-tracking: -.025em;
+    /* Preserve the colors of older drawings that omit an explicit style. */
+    --drawing-stroke: light-dark(#593628, #f1b18d);
+    --drawing-text: light-dark(#382820, #f5ebe2);
     --line-width: 1px;
     --line-style: solid;
     --focus-width: 2px;
