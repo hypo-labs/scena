@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { useState } from 'react'
 import { Select, TextField } from '../ui/controls'
 import { organizationPath, type LabeledOrganization, type Roster } from './organizations'
@@ -52,7 +53,7 @@ export function AutomaticRule({ org, roster, busy, error, close, save }: Workspa
             Update scripts that assume a single organization.</Note>
         </>}
         {current && next !== current && <>
-          <p>Scena will stop adding members from {current}. Existing members keep access.
+          <p>{instanceName} will stop adding members from {current}. Existing members keep access.
             You can review and remove automatic members separately.</p>
           {!!affected.length && <div className="admin-picker">
             {affected.map(member => <Profile person={member} identify={duplicates.has(member.id)} key={member.id} />)}

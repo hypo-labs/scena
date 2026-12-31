@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { authenticated, hostedWrite, validCapabilities, validRole } from '../access/hosted-api'
 import { authorHeaders } from '../author-key'
@@ -216,7 +217,7 @@ export async function transferRequest(payload: object): Promise<unknown> {
       }
     }
   }
-  if (!response.ok) throw Error('Check the destination and source, then retry. Sign in with the Scena CLI if required.')
+  if (!response.ok) throw Error(`Check the destination and source, then retry. Sign in with the ${instanceName} CLI if required.`)
   return response.json()
 }
 

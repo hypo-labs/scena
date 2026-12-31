@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { Ban, Check, Copy, MailCheck, RotateCcw, ShieldCheck } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Button, Select, TextField } from '../ui/controls'
@@ -6,7 +7,7 @@ import { managesOrganization, membershipRoles, membershipSource, type Administra
 import { ActionRow, Actions, DrawerTitle, Note, Pair, validDomain, type Controls } from './administration-controls'
 import { Avatar, Profile, Role, Status, duplicateIdentities, expiration, invitationScope, invitationStatus, personName, providerName } from './administration-directory'
 
-export const revocation = 'Scena ends browser sessions and revokes CLI and automation credentials. Reviews and comments stay available.'
+export const revocation = `${instanceName} ends browser sessions and revokes CLI and automation credentials. Reviews and comments stay available.`
 
 export function PersonDetails({ person, self, data, busy, error, save }: Controls & {
   person: AdmissionMember, self: boolean, data: AdministrationData,
@@ -61,7 +62,7 @@ export function PersonDetails({ person, self, data, busy, error, save }: Control
     <div className="admin-stack">
       <p>{consequence}</p>
       {workspace && (changeRole || disabled) && <p>Access becomes individual and stays active if the Workspace domain changes.</p>}
-      {self && <Note warning>{changeRole ? 'You’ll lose access to Administration for instance settings.' : 'You’ll lose access to Scena immediately.'}</Note>}
+      {self && <Note warning>{changeRole ? 'You’ll lose access to Administration for instance settings.' : `You’ll lose access to ${instanceName} immediately.`}</Note>}
     </div>
     <Actions label={title} critical={!changeRole && !disabled} busy={busy} error={error} cancel={back}
       confirm={() => save({
@@ -79,7 +80,7 @@ export function CreateInvitation({ data, initial, busy, error, close, save }: Co
   const [invalid, setInvalid] = useState(false)
   return <>
     <DrawerTitle busy={busy}>Invite <em>someone</em></DrawerTitle>
-    <p>Create a one-time link and share it yourself. Scena won’t send an email.</p>
+    <p>Create a one-time link and share it yourself. {instanceName} won’t send an email.</p>
     <form onSubmit={event => {
       event.preventDefault()
       const form = new FormData(event.currentTarget)
@@ -181,7 +182,7 @@ export function InvitationDetails({ invitation, data, save, busy, error }: Contr
         <Pair label={state === 'Expired' ? 'Expired' : 'Expires'}>{expiration(invitation)}</Pair>}
     </div>
     {state === 'Pending' ? <>
-      <Note>Scena only shows the link when you create the invitation. If you lost it, revoke it and create a new one.</Note>
+      <Note>{instanceName} only shows the link when you create the invitation. If you lost it, revoke it and create a new one.</Note>
       <ActionRow icon={Ban} title="Revoke invitation" detail="Stop this link from working." critical onClick={() => setConfirming(true)} />
     </> : <Note>{state === 'Accepted' ? 'This one-time link has already been used. Manage the account in People.'
       : 'This link no longer works. Create another invitation to share a new link.'}</Note>}

@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { requestId } from '../request-id'
 import instrumentSans from '../assets/instrument-sans.woff2?inline'
 
@@ -61,7 +62,7 @@ export async function rasterizeSlide(element: HTMLElement) {
 export async function openSlideCapture() {
   const devices = navigator.mediaDevices as CaptureDevices | undefined
   if (!devices?.setCaptureHandleConfig || !devices.getDisplayMedia) {
-    throw new Error('To export slides containing live HTML, open Scena in Chromium on HTTPS or localhost.')
+    throw new Error(`To export slides containing live HTML, open ${instanceName} in Chromium on HTTPS or localhost.`)
   }
   const handle = requestId()
   devices.setCaptureHandleConfig({ handle, exposeOrigin: true, permittedOrigins: [location.origin] })
@@ -75,7 +76,7 @@ export async function openSlideCapture() {
       preferCurrentTab: true } as DisplayMediaStreamOptions)
     const track = stream.getVideoTracks()[0] as CaptureTrack
     if (track?.getCaptureHandle?.()?.handle !== handle) {
-      throw new Error('Select the current Scena tab to export your slides.')
+      throw new Error(`Select the current ${instanceName} tab to export your slides.`)
     }
     const video = document.createElement('video')
     video.srcObject = stream

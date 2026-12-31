@@ -1,0 +1,12 @@
+# Keep the theme directory beside the project's first Compose file.
+services:
+  scena:
+    environment:
+      SCENA_THEME_FILE: /etc/scena/theme/theme.json
+    volumes:
+      - type: bind
+        source: ./theme
+        target: /etc/scena/theme
+        read_only: true
+        bind:
+          create_host_path: false

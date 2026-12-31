@@ -1,6 +1,6 @@
 ---
 name: scena-self-host
-description: Set up, diagnose, upgrade, or recover a private or authenticated Scena server, including ephemeral hosts and external artifact storage.
+description: Create an instance theme, set up, diagnose, upgrade, or recover a private or authenticated Scena server, including ephemeral hosts and external artifact storage.
 ---
 
 # Run a Scena instance
@@ -8,6 +8,48 @@ description: Set up, diagnose, upgrade, or recover a private or authenticated Sc
 Use the installed CLI as the source of truth. Run `scena --version` and
 `scena hosted setup --help`. If setup is missing, install the current CLI with the [installer](https://github.com/hypo-labs/scena#get-started). For other platforms, use the
 [deployment guides](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-self-host.md).
+
+## theme
+
+Use `scena-self-host theme` to turn approved brand inputs into one deployable
+theme directory. This is a skill verb, not a CLI subcommand.
+
+1. Inspect the server version, access mode, deployment and existing theme.
+   Verify JSON support in the target release. Use its `deploy/theme/orbit`
+   example and [contract](https://github.com/hypo-labs/scena/blob/main/docs/misc/howto-self-host.md#brand-a-hosted-instance).
+   Preserve existing overrides. Back up the previous files and settings.
+2. Collect the name, square symbol, horizontal logo, dark variants, fonts,
+   palette, shape, states and elevation. Ask only for missing decisions.
+   Identify inferred values. Use licensed artwork and fonts.
+3. Write UTF-8 `theme.json` (16 KiB maximum). Require `name`. Set `icon`,
+   `logo`, `iconDark`, `logoDark` and `css` only when needed. Dark variants
+   require their base. Use regular sibling files up to 1 MiB each, square PNG
+   icons and PNG or static SVG logos. Check decoded dimensions and the SVG
+   restrictions in the contract. Use transparent artwork for standalone marks.
+   For identity alone omit `css`. Otherwise reference `theme.css` and set
+   semantic custom properties on `:root` using `light-dark()`. Cover typography,
+   geometry, elevation, motion, states and destructive actions. Never add
+   identity comments to a referenced stylesheet or import untrusted CSS.
+   Preserve standalone legacy CSS, including inline PNG metadata, unless
+   migration is requested. For migration, extract PNGs, map `icon-dark` and
+   `logo-dark` to `iconDark` and `logoDark`, and remove the metadata header
+   from the new stylesheet. Keep the original file for rollback.
+4. Rehearse on a disposable matching server. Mount the directory read-only
+   with `compose.theme.yaml` or set `SCENA_THEME_FILE` to the absolute manifest
+   path. Check startup, health, browser errors, computed styles, tab title,
+   image bytes, MIME types, favicon and installed app manifest. Verify that
+   the preview origin returns 404 for brand assets. Without CSS, verify no
+   instance stylesheet request and unchanged security policies. Recheck
+   image URLs after a restart in the same browser profile.
+   Exercise sign-in, Home, administration, review, canvas, slides, embeds,
+   menus, dialogs and public sharing on desktop and touch. Test automatic,
+   light and dark modes, long names, focus and untouched authored content.
+   Check text contrast (4.5:1) and essential indicators (3:1) at rest, on
+   hover, pressed, selected, disabled and destructive states. Unset the
+   variable and restart to verify defaults. Rehearse restoring the old theme.
+5. Return the files, deployment diff, screenshots, checks and untested paths.
+   Apply to a live server only within the authorized scope. Preserve storage,
+   URLs and access settings.
 
 ## Inspect first
 

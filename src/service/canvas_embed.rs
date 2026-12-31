@@ -317,7 +317,7 @@ fn gist_document(url: &Url) -> String {
     )
 }
 
-pub(super) async fn page(Query(query): Query<EmbedQuery>) -> Response {
+pub(super) async fn page(Query(query): Query<EmbedQuery>, theme: super::InstanceTheme) -> Response {
     let Ok(url) = Url::parse(&query.url) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
@@ -362,6 +362,12 @@ pub(super) async fn page(Query(query): Query<EmbedQuery>) -> Response {
         }
         _ => {}
     }
+    if theme.as_ref().is_some_and(|theme| theme.has_css()) {
+        extra_policy.push_str("font-src data:; ");
+        if provider != Provider::Gist {
+            extra_policy.push_str("img-src data:; ");
+        }
+    }
     let styles = if provider == Provider::Gist {
         "'unsafe-inline' https://github.githubassets.com"
     } else {
@@ -376,12 +382,12 @@ pub(super) async fn page(Query(query): Query<EmbedQuery>) -> Response {
         r#"<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>External content</title><style>
 {palette}
 html,body{{width:100%;height:100%;margin:0}}
-body{{display:flex;flex-direction:column;background:var(--margin-paper);color:var(--margin-heading);font:.875rem/1.4 system-ui,sans-serif}}
+body{{display:flex;flex-direction:column;background:var(--margin-paper);color:var(--margin-heading);font:.875rem/1.4 var(--font-body,system-ui,sans-serif)}}
 header{{padding:8px;display:flex;align-items:center;gap:8px;justify-content:center}}
-a{{box-sizing:border-box;display:flex;align-items:center;min-height:44px;background:var(--margin-action);color:var(--margin-on-action);text-decoration:none;padding:9px 14px;border:1px solid transparent;border-radius:9px;font-weight:600;overflow-wrap:anywhere}}
+a{{box-sizing:border-box;display:flex;align-items:center;min-height:44px;background:var(--margin-primary-fill);color:var(--margin-primary-ink);text-decoration:none;padding:var(--embed-button-padding,9px 14px);border:var(--line-width,1px) var(--line-style,solid) var(--button-primary-border,transparent);border-radius:var(--button-radius,var(--radius-control,9px));font-weight:var(--button-weight,600);box-shadow:var(--button-primary-shadow,none);overflow-wrap:anywhere}}
 a:hover{{background:var(--margin-primary-hover)}}
 a:active{{background:var(--margin-primary-pressed)}}
-a:focus-visible{{outline:2px solid currentColor;outline-offset:-2px}}
+a:focus-visible{{outline:var(--focus-width,2px) solid currentColor;outline-offset:-2px}}
 iframe{{flex:1;width:100%;min-height:0;border:0}}
 </style><header><a href="{target}" target="external" referrerpolicy="{referrer}">Load {name}</a><span>External content</span></header><iframe name="external" title="{name}" sandbox="{sandbox}" allow="fullscreen; encrypted-media; picture-in-picture" referrerpolicy="{referrer}" allowfullscreen></iframe></html>"#
     );
@@ -391,7 +397,10 @@ iframe{{flex:1;width:100%;min-height:0;border:0}}
             (header::CACHE_CONTROL, "no-store".to_owned()),
             (header::REFERRER_POLICY, "no-referrer".to_owned()),
         ],
-        Html(html),
+        Html(match theme {
+            Some(axum::Extension(theme)) => theme.inline(html, "embed"),
+            None => html,
+        }),
     )
         .into_response()
 }

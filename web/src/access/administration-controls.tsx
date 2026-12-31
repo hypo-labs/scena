@@ -82,7 +82,7 @@ export function Actions({ label, critical, cancel, confirm, busy, disabled, erro
 }) {
   return <div className="admin-actions">
     {error && <Note warning>{error}</Note>}
-    <Button size="form" variant="primary" disabled={busy || disabled} data-critical={critical} type={confirm ? 'button' : 'submit'}
+    <Button size="form" variant={critical ? 'danger' : 'primary'} disabled={busy || disabled} type={confirm ? 'button' : 'submit'}
       onClick={confirm}>{label}</Button>
     <Button size="form" disabled={busy} type="button" onClick={cancel}>Cancel</Button>
   </div>

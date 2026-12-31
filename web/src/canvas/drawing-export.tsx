@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { ReactNode } from 'react'
 import { Mark, markProps } from './marks'
@@ -115,8 +116,8 @@ export async function renderDrawingSvg(objects: CanvasObject[], universe: Map<st
     elements.push(<g key={object.id} clipPath={clip && `url(#export-frame-${clip.id})`}>{content}</g>)
   }
   const font = items.some(object => object.style?.font === 'hand') ? await fetch(kalamUrl).then(response => response.blob()).then(blob => new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(blob) })) : undefined
-  const svg = renderToStaticMarkup(<svg xmlns="http://www.w3.org/2000/svg" width={width} height={height} viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`} style={{ '--margin-action': foreground } as React.CSSProperties}>
-    {font && <style>{`@font-face{font-family:Kalam;src:url(${font}) format('woff2');font-weight:400}`}</style>}{defs}{options.background && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill={background}/ >}{elements}{options.watermark && <text x={bounds.x + bounds.w - 12} y={bounds.y + bounds.h - 12} fontSize="12" fontFamily="Arial, sans-serif" textAnchor="end" fill={foreground}>Scena</text>}
+  const svg = renderToStaticMarkup(<svg xmlns="http://www.w3.org/2000/svg" width={width} height={height} viewBox={`${bounds.x} ${bounds.y} ${bounds.w} ${bounds.h}`} style={{ '--drawing-stroke': foreground } as React.CSSProperties}>
+    {font && <style>{`@font-face{font-family:Kalam;src:url(${font}) format('woff2');font-weight:400}`}</style>}{defs}{options.background && <rect x={bounds.x} y={bounds.y} width={bounds.w} height={bounds.h} fill={background}/ >}{elements}{options.watermark && <text x={bounds.x + bounds.w - 12} y={bounds.y + bounds.h - 12} fontSize="12" fontFamily="Arial, sans-serif" textAnchor="end" fill={foreground}>{instanceName}</text>}
   </svg>)
   return { svg, width, height, bounds }
 }

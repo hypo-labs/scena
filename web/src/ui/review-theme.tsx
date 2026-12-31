@@ -1,3 +1,4 @@
+import { artwork, customIdentity, instanceName } from '../instance'
 import { Monitor, Moon, Sun } from 'lucide-react'
 import { createContext, useContext, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -42,6 +43,21 @@ export function ReviewTheme({ children }: { children: ReactNode }) {
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
+    if (!document.documentElement.hasAttribute('data-branded')) return
+    const color = document.head.querySelector<HTMLMetaElement>('meta[name="theme-color"]') ?? document.createElement('meta')
+    color.name = 'theme-color'
+    color.content = getComputedStyle(document.body).backgroundColor
+    if (!color.isConnected) document.head.append(color)
+    const { icon } = artwork(theme)
+    if (icon) {
+      // The explicit app preference takes precedence over the browser's media query.
+      document.head.querySelector('link[rel="icon"][media]')?.remove()
+      const link = document.head.querySelector<HTMLLinkElement>('link[rel="icon"]') ?? document.createElement('link')
+      link.rel = 'icon'
+      link.type = 'image/png'
+      link.href = icon
+      if (!link.isConnected) document.head.append(link)
+    }
   }, [theme])
 
   function choose(next: Preference) {
@@ -86,7 +102,22 @@ export function ThemeMenu({ showLabel = false }: { showLabel?: boolean }) {
 
 export function BrandLockup() {
   const { theme } = useReviewTheme()
-  return <img className="brand-lockup inline-block" src={theme === 'dark' ? darkMark : lightMark} alt="Scena" />
+  const { logo, icon } = artwork(theme)
+  if (!customIdentity) return <img className="brand-lockup inline-block" src={theme === 'dark' ? darkMark : lightMark} alt={instanceName} />
+  if (logo) return <img className="brand-lockup inline-block max-h-14 object-contain [aspect-ratio:auto]" src={logo} alt={instanceName} />
+  return <strong className="brand-lockup inline-block max-w-[80vw] text-center text-lg [overflow-wrap:anywhere]">
+    {icon && <img className="mr-2 inline-block size-6 object-contain align-middle" src={icon} alt="" />}
+    {instanceName}
+  </strong>
+}
+
+export function BrandSymbol({ small, decorative }: { small?: boolean, decorative?: boolean }) {
+  const { theme } = useReviewTheme()
+  const src = customIdentity ? artwork(theme).icon : theme === 'dark' ? darkSymbol : lightSymbol
+  if (!src) return <span className="font-bold text-action" aria-hidden={decorative} aria-label={decorative ? undefined : instanceName} role="img">
+    {Array.from(instanceName)[0]}
+  </span>
+  return <img className="object-contain" src={src} width={small ? 20 : 26} height={small ? 17 : 22} alt={decorative ? '' : instanceName} />
 }
 
 function AccountMenu({ account, manager }: { account: HostedAccount, manager?: boolean }) {
@@ -118,10 +149,12 @@ export function CatalogHeader({ account, manager, actions, children }: {
   account?: HostedAccount, manager?: boolean, actions?: ReactNode, children?: ReactNode,
 }) {
   const { theme } = useReviewTheme()
+  const { logo, icon } = artwork(theme)
   return <header className="catalog-bar flex shrink-0 items-center justify-between">
     <div className="catalog-brand">
-    <a href="/" aria-label="Scena · Home" className="inline-grid place-items-center rounded-control">
-      <img src={theme === 'dark' ? darkSymbol : lightSymbol} width={26} height={22} alt="Scena" />
+    <a href="/" aria-label={instanceName + ' · Home'} className="inline-grid place-items-center rounded-control">
+      {logo && <img src={logo} alt={instanceName} className="catalog-logo" />}
+      {(!logo || icon) && <BrandSymbol />}
     </a>
     <span className="catalog-separator" aria-hidden="true" />
     {children}

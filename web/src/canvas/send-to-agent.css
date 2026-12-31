@@ -5,7 +5,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  border-top: 1px solid var(--canvas-hairline);
+  border-top: var(--line-width) var(--line-style) var(--canvas-hairline);
   background: var(--margin-panel);
   font-size: var(--text-sm);
   line-height: 1.44;
@@ -45,7 +45,7 @@
   gap: 2px;
   width: 100%;
   min-height: 44px;
-  border-top: 1px solid var(--canvas-hairline);
+  border-top: var(--line-width) var(--line-style) var(--canvas-hairline);
   text-align: start;
   font-size: var(--text-sm);
   font-weight: 650;
@@ -66,7 +66,7 @@
 }
 .agent-progress:is([data-status=failed], [data-status=delivery_unconfirmed], [data-status=expired]) { color: var(--margin-danger); }
 .agent-progress svg { width: 14px; height: 14px; stroke-width: 1.65; }
-.agent-thread-status { margin-inline: calc(-1 * var(--drawer-gutter)); border-top: 1px solid var(--canvas-hairline); }
+.agent-thread-status { margin-inline: calc(-1 * var(--drawer-gutter)); border-top: var(--line-width) var(--line-style) var(--canvas-hairline); }
 .agent-thread-status summary {
   display: flex;
   min-height: 44px;
@@ -102,7 +102,7 @@
   align-items: center;
   gap: 8px;
   padding: 5px 0;
-  border-top: 1px solid var(--canvas-hairline);
+  border-top: var(--line-width) var(--line-style) var(--canvas-hairline);
 }
 .agent-receipts li small { display: block; color: var(--margin-muted); font-size: var(--text-xs); }
 .agent-receipts li input { min-width: 0; font-size: var(--text-base); }
@@ -122,7 +122,7 @@
   gap: 8px;
   padding: 1px 4px 1px 12px;
   transform: translateX(-50%);
-  border: 1px solid var(--canvas-hairline);
+  border: var(--line-width) var(--line-style) var(--canvas-hairline);
   border-radius: var(--radius-surface);
   background: var(--canvas-panel);
   box-shadow: var(--margin-shadow);
@@ -152,7 +152,7 @@
   align-items: center;
   gap: 7px;
   padding: 4px 10px;
-  border: 1px solid var(--canvas-hairline);
+  border: var(--line-width) var(--line-style) var(--canvas-hairline);
   border-radius: var(--radius-control);
   background: var(--canvas-panel);
   box-shadow: var(--margin-shadow);

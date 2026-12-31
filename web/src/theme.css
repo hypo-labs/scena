@@ -33,6 +33,10 @@
 @custom-variant touch (@media (any-pointer: coarse));
 
 @theme {
+  --radius-control: 9px;
+  --radius-surface: 13px;
+  --radius-phone-drawer: 14px;
+  --font-heading: Fraunces, Georgia, serif;
   --text-detail: .8125rem;
   --text-detail--line-height: 1.44;
   --text-conversation: .9375rem;
@@ -55,10 +59,6 @@
   --color-avatar-alt: var(--margin-avatar-alt);
   --color-accent: var(--margin-accent);
   --color-accent-ink: var(--margin-accent-ink);
-  --radius-control: 9px;
-  --radius-surface: 13px;
-  --radius-phone-drawer: 14px;
-  --font-heading: Fraunces, Georgia, serif;
   --shadow-lift: var(--margin-shadow);
 }
 
@@ -70,6 +70,22 @@
     --type-panel: 650 1.125rem/1.15 var(--font-body);
     --type-section: 650 var(--text-base)/1.25 var(--font-body);
     --title-tracking: -.025em;
+    /* Preserve the colors of older drawings that omit an explicit style. */
+    --drawing-stroke: light-dark(#593628, #f1b18d);
+    --drawing-text: light-dark(#382820, #f5ebe2);
+    --line-width: 1px;
+    --line-style: solid;
+    --focus-width: 2px;
+    --button-radius: var(--radius-control);
+    --button-weight: 600;
+    --button-padding: .25rem .375rem;
+    --button-shadow: none;
+    --button-border: transparent;
+    --button-primary-border: var(--margin-primary-fill);
+    --button-primary-shadow: var(--button-shadow);
+    --icon-stroke: 1.7;
+    --inspect-shadow: inset 0 0 0 1px #122c5477;
+    --pin-shadow: 0 0 0 1px #fff9, 0 1px 3px #140c0999;
     --dialog-gutter: 20px;
     font: var(--text-base)/1.5 var(--font-body);
     --margin-text: var(--margin-heading);
@@ -92,6 +108,9 @@
     --margin-accent-ink: var(--margin-on-action);
     --margin-success: light-dark(#35664c, #a6cfb4);
     --margin-danger: light-dark(#9d3122, #ffab96);
+    --margin-danger-fill: var(--margin-danger);
+    --margin-danger-ink: var(--margin-on-action);
+    --margin-danger-pressed: var(--margin-danger-hover);
     --margin-danger-hover: light-dark(#7b2018, #ffbeac);
     --margin-warning: light-dark(#f9ece3, #412b21);
     --notification-agent-bg: light-dark(#dfebe1, #29443b);
@@ -131,7 +150,7 @@
   button, input, select, textarea { font: inherit; }
   p[role="alert"] { color: var(--margin-danger); }
   ::selection { background: var(--margin-selection); color: var(--margin-text); }
-  :focus-visible { outline: 2px solid var(--margin-focus); outline-offset: -2px; }
+  :focus-visible { outline: var(--focus-width) solid var(--margin-focus); outline-offset: -2px; }
 }
 
 @layer components {
@@ -140,7 +159,7 @@
     flex: none;
     width: var(--control-icon);
     height: var(--control-icon);
-    stroke-width: 1.7;
+    stroke-width: var(--icon-stroke);
   }
 
   .review-shell {
@@ -152,9 +171,11 @@
     flex-direction: column;
   }
 
+  .access-gate h1 { overflow-wrap: anywhere; }
+
   .brand-bar {
     background: var(--margin-paper);
-    border-bottom: 1px solid var(--margin-border);
+    border-bottom: var(--line-width) var(--line-style) var(--margin-border);
     padding: env(safe-area-inset-top) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
     height: calc(44px + env(safe-area-inset-top));
   }
@@ -188,7 +209,7 @@
     position: absolute;
     inset: 0;
     z-index: -1;
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-surface);
     background: var(--margin-panel);
     box-shadow: var(--shadow-lift);
@@ -221,7 +242,7 @@
     width: min(390px, 100%);
     max-height: 100%;
     overflow: auto;
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-surface);
   }
   @media (max-width: 600px), (pointer: coarse) and (max-height: 500px) {
@@ -257,7 +278,7 @@
   .review-toolbar .review-toolbar-toggle:enabled:hover { background-color: var(--margin-hover); }
 
   .inbox-drawer {
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-surface);
     position: absolute;
     inset: auto max(22px, env(safe-area-inset-right)) max(84px, calc(64px + env(safe-area-inset-bottom))) auto;
@@ -280,7 +301,7 @@
     letter-spacing: var(--title-tracking);
   }
   .review-attachment, .review-button.review-attachment {
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     background-color: var(--margin-active);
   }
   .review-attachment:enabled:hover { border-color: var(--margin-field-border); background-color: var(--margin-hover); }
@@ -309,7 +330,7 @@
     z-index: 1;
     width: max-content;
     max-width: 9rem;
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-control);
     padding: 4px 6px;
     background: var(--margin-panel);
@@ -335,12 +356,13 @@
     line-height: var(--text-sm--line-height);
     min-width: var(--control-target);
     min-height: var(--control-target);
-    padding: .25rem .375rem;
-    border-radius: var(--radius-control);
+    padding: var(--button-padding);
+    border-radius: var(--button-radius);
+    box-shadow: var(--button-shadow);
     cursor: pointer;
     background-color: transparent;
     color: var(--margin-text);
-    border: 1px solid transparent;
+    border: var(--line-width) var(--line-style) var(--button-border);
     transition: background-color var(--motion-control) var(--ease-control),
       border-color var(--motion-control) var(--ease-control),
       color var(--motion-control) var(--ease-control);
@@ -353,7 +375,7 @@
     gap: .5rem;
     min-height: 2.75rem;
     padding-inline: 1rem;
-    font-weight: 600;
+    font-weight: var(--button-weight);
   }
 
   .review-button-surface {
@@ -376,7 +398,7 @@
   .review-button.inbox-filter {
     position: relative;
     color: var(--margin-muted);
-    font-weight: 600;
+    font-weight: var(--button-weight);
   }
   .review-button.inbox-filter:enabled:is(:hover, :active, [aria-pressed="true"]) {
     background-color: transparent;
@@ -398,22 +420,32 @@
 
   .review-button-primary {
     --button-hover: var(--margin-primary-hover);
-    --button-selected: var(--margin-primary-pressed);
+    --button-selected: var(--margin-primary-selected);
     --button-pressed: var(--margin-primary-pressed);
-    font-weight: 600;
-    border-color: var(--margin-action);
-    background-color: var(--margin-action);
-    color: var(--margin-on-action);
+    font-weight: var(--button-weight);
+    border-color: var(--button-primary-border);
+    box-shadow: var(--button-primary-shadow);
+    background-color: var(--margin-primary-fill);
+    color: var(--margin-primary-ink);
   }
-  .review-button-primary:focus-visible { outline-color: currentColor; }
-  .review-button-primary:is(:disabled, [data-disabled], [aria-disabled="true"]) {
+  .review-button-danger {
+    --button-hover: var(--margin-danger-hover);
+    --button-selected: var(--margin-danger-pressed);
+    --button-pressed: var(--margin-danger-pressed);
+    font-weight: var(--button-weight);
+    border-color: transparent;
+    background-color: var(--margin-danger-fill);
+    color: var(--margin-danger-ink);
+  }
+  :is(.review-button-primary, .review-button-danger):focus-visible { outline-color: currentColor; }
+  :is(.review-button-primary, .review-button-danger):is(:disabled, [data-disabled], [aria-disabled="true"]) {
     border-color: var(--margin-disabled-action);
     background-color: var(--margin-disabled-action);
     color: var(--margin-on-disabled-action);
   }
 
   .review-field {
-    border: 1px solid var(--margin-field-border);
+    border: var(--line-width) var(--line-style) var(--margin-field-border);
     background: var(--margin-field);
     color: var(--margin-text);
     caret-color: var(--margin-text);
@@ -449,7 +481,7 @@
     border: 1px solid var(--inspect-blue);
     border-radius: 2px;
     background: var(--inspect-fill);
-    box-shadow: inset 0 0 0 1px #122c5477;
+    box-shadow: var(--inspect-shadow);
   }
   .attachment-outline {
     border-radius: 2px;
@@ -470,7 +502,7 @@
   }
 
   .review-pin {
-    box-shadow: 0 0 0 1px #fff9, 0 1px 3px #140c0999;
+    box-shadow: var(--pin-shadow);
     transition: background-color var(--motion-control) var(--ease-control),
       color var(--motion-control) var(--ease-control);
   }

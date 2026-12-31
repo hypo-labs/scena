@@ -1,3 +1,4 @@
+import { usePageTitle } from '../use-page-title'
 import { Opening } from '../ui/opening'
 import { useEffect, useRef, useState } from 'react'
 import { Building2, KeyRound, Mail, Server, UserPlus, UsersRound } from 'lucide-react'
@@ -81,9 +82,7 @@ export function Administration({ account }: { account: HostedAccount }) {
     return () => controller.abort()
   }, [session.user.id, session.user.instance_admin])
 
-  useEffect(() => {
-    document.title = tabs[tab] + ' · Administration · Scena'
-  }, [tab])
+  usePageTitle(tabs[tab] + ' · Administration')
 
   useEffect(() => {
     if (!toast) return
@@ -188,7 +187,7 @@ export function Administration({ account }: { account: HostedAccount }) {
   const invitation = panel?.kind === 'invitation' && data?.invitations.find(item => item.id === panel.id)
   const controls = { busy, error, close, save }
   if (!overview && !error) return <Opening />
-  return <div className="catalog h-dvh overflow-y-auto administration" onClickCapture={event => {
+  return <div data-surface="administration" className="catalog h-dvh overflow-y-auto administration" onClickCapture={event => {
     if (dirty && !event.metaKey && !event.ctrlKey && !event.shiftKey &&
       event.target instanceof Element && event.target.closest('a[href="/"]')) {
       event.preventDefault()

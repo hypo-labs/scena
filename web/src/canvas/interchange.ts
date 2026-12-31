@@ -1,3 +1,4 @@
+import { customIdentity, instanceName } from '../instance'
 import { requestId } from '../request-id'
 import { validObject, validBackground, MAX_BOARD_OBJECTS, MAX_BOARD_CONTENT_BYTES } from './model'
 import type { Arrowhead, CanvasObject, ObjectStyle, Point } from './model'
@@ -16,6 +17,7 @@ export type DrawingFile = { type: 'excalidraw', version: 2, source: string, elem
 export type DrawingAsset = { dataURL: string, mimeType: string }
 export type DrawingLibrary = { id: string, name: string, elements: RecordValue[], files?: Record<string, RecordValue> }
 export type ImportedDrawing = { objects: CanvasObject[], skipped: number, background?: string }
+const drawingSource = customIdentity ? instanceName : 'https://scena.hypolabs.co'
 const maxObjects = MAX_BOARD_OBJECTS
 const maxCoordinate = 10_000_000
 const maxFileSize = 96 * 1024 * 1024
@@ -46,7 +48,7 @@ function choice<T extends string>(value: unknown, values: readonly T[]): T | und
 function text(value: unknown, maximum = 16_384) {
   const content = string(value)?.replaceAll('\0', '')
   if (content === undefined) return
-  if (new TextEncoder().encode(content).length > maximum) throw Error('An element contains more text than Scena can preserve.')
+  if (new TextEncoder().encode(content).length > maximum) throw Error(`An element contains more text than ${instanceName} can preserve.`)
   return content
 }
 function color(value: unknown) {
@@ -436,7 +438,7 @@ export async function exportDrawing(objects: CanvasObject[], assets: (digest: st
       if (target && Array.isArray(target.boundElements)) target.boundElements.push({ id: object.id, type: 'arrow' })
     }
   }
-  return { type: 'excalidraw', version: 2, source: 'https://scena.hypolabs.co', elements, appState: { viewBackgroundColor: background, gridSize: null }, files }
+  return { type: 'excalidraw', version: 2, source: drawingSource, elements, appState: { viewBackgroundColor: background, gridSize: null }, files }
 }
 
 export function readLibrary(raw: unknown): DrawingLibrary[] {
@@ -455,5 +457,5 @@ export function readLibrary(raw: unknown): DrawingLibrary[] {
 }
 
 export function writeLibrary(items: DrawingLibrary[]) {
-  return { type: 'excalidrawlib', version: 2, source: 'https://scena.hypolabs.co', libraryItems: items.map(item => ({ ...item, status: 'published', created: Date.now() })) }
+  return { type: 'excalidrawlib', version: 2, source: drawingSource, libraryItems: items.map(item => ({ ...item, status: 'published', created: Date.now() })) }
 }

@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { Opening } from '../ui/opening'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CanvasApp } from '../canvas/route'
@@ -12,9 +13,9 @@ import type { Provider, RequestStatus, Session } from './hosted-api'
 
 function SignIn({ providers, review, setupRequired }: { providers: Provider[], review: boolean, setupRequired?: boolean }) {
   if (!providers.length) return <AccessGate heading="Sign-in" emphasis="unavailable"
-    description="Ask your Scena administrator to configure sign-in." />
+    description={`Ask your ${instanceName} administrator to configure sign-in.`} />
 
-  return <AccessGate heading={review ? 'Open a' : 'Sign in to'} emphasis={review ? 'review' : 'Scena'}
+  return <AccessGate heading={review ? 'Open a' : 'Sign in to'} emphasis={review ? 'review' : instanceName}
     description={review ? 'Sign in to open this private review.' : 'Sign in to open your artifacts.'}>
     {providers.map((provider, index) => <AccessLink key={provider.id} href={loginUrl(provider)}
       variant={index === 0 ? 'primary' : 'outline'}>
@@ -71,7 +72,7 @@ export function HostedApp({ review, board }: { review: boolean, board?: string }
   }
 
   if (loadError) return <AccessGate heading="Sign-in" emphasis="unavailable"
-    description="Scena could not check your session.">
+    description={`${instanceName} could not check your session.`}>
     <AccessButton onClick={() => void reloadSession()}>Try again</AccessButton>
   </AccessGate>
   if (!identity) return <Opening />
@@ -189,7 +190,7 @@ function ReviewAccess({ denied, revoked, unavailable, onRetry, account, invitePe
   }, [denied, resourceAccess])
 
   if (!denied) return unavailable ? <AccessGate heading={resource === 'canvas' ? 'Canvas' : 'Review'} emphasis="unavailable"
-    description={`Scena could not open this ${resource}.`}>
+    description={`${instanceName} could not open this ${resource}.`}>
     <AccessButton onClick={() => void onRetry().catch(() => {})}>Try again</AccessButton>
   </AccessGate> : <Opening />
 

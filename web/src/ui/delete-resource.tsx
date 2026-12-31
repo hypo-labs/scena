@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { Menu } from '@base-ui/react/menu'
@@ -73,13 +74,13 @@ export function DeleteResourceDialog({ resource, session, onCancel, onDeleted, o
           initialFocus={cancel}>
           <Dialog.Title className="review-heading m-0">Delete {resource.kind}?</Dialog.Title>
           <Dialog.Description className="my-3 text-sm leading-relaxed text-muted">
-            <strong className="text-ink [overflow-wrap:anywhere]">{resource.title}</strong> will be permanently removed from Scena and every canvas where it appears.
+            <strong className="text-ink [overflow-wrap:anywhere]">{resource.title}</strong> will be permanently removed from {instanceName} and every canvas where it appears.
             {resource.kind === 'artifact' ? ' This deletes its review, comments, revision history and saved requests. Original HTML files on disk are kept.' : ' This deletes its layout, annotations, discussions and saved requests. Artifacts and child canvases are kept.'}
           </Dialog.Description>
           {error && <p role="alert" className="text-sm">{error}</p>}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button ref={cancel} onClick={onCancel} disabled={pending}>Cancel</Button>
-            <Button variant="primary" onClick={confirm} disabled={pending}>{pending ? 'Deleting…' : 'Delete ' + resource.kind}</Button>
+            <Button variant="danger" onClick={confirm} disabled={pending}>{pending ? 'Deleting…' : 'Delete ' + resource.kind}</Button>
           </div>
         </Dialog.Popup>
       </Dialog.Viewport>

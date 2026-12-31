@@ -252,3 +252,39 @@ async fn replacing_or_withdrawing_a_public_link_revokes_pending_previews_once() 
         .collect();
     assert_eq!(events, expected);
 }
+
+#[tokio::test]
+async fn instance_theme_reaches_anonymous_pages_but_stays_out_of_published_html() {
+    let f = Fixture::new().await;
+    hosted_publication::install(f.store.pool()).await.unwrap();
+    let http = Http::start_with_theme(&f, Some("deploy/theme/orbit/theme.json")).await;
+    for path in [
+        "/",
+        "/administration",
+        "/auth/invite/missing",
+        "/auth/cli/expired",
+    ] {
+        let body = http.get(path).send().await.unwrap().text().await.unwrap();
+        assert!(body.contains("Orbit</title>"), "{path}");
+        assert!(body.contains("/assets/instance.css"));
+        assert!(!body.contains("Return to Scena"));
+    }
+    assert_eq!(status(http.get("/assets/instance.css")).await, 200);
+    let path = format!("/api/reviews/{}/access/publication", f.id);
+    let owner = cli(&f.store, "owner").await;
+    let link = read(http.post(&path).bearer_auth(&owner).json(&json!({
+        "revision":f.rev, "title":"Untitled artifact"
+    })))
+    .await;
+    let (shell, ticket) = page(&http, public_path(&link)).await;
+    assert!(shell.contains(r#"data-surface="public""#));
+    assert!(shell.contains(r#"rel="icon" href="/assets/brand-"#));
+    assert!(shell.contains("--margin-paper: light-dark(#f3f4ff"));
+    let html = preview(&http, &ticket)
+        .header("sec-fetch-dest", "iframe")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(html.status(), 200);
+    assert!(!html.text().await.unwrap().contains("Orbit"));
+}

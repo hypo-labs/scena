@@ -1,0 +1,7 @@
+{
+  "name": "Orbit",
+  "icon": "icon.png",
+  "logo": "orbit.svg",
+  "logoDark": "orbit-dark.svg",
+  "css": "theme.css"
+}

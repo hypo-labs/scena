@@ -286,7 +286,7 @@ export function CatalogApp({ account }: { account?: HostedAccount }) {
   const view = conversations ? 'reviews' : compact ? 'list' : 'gallery'
 
   return (
-    <div className="catalog h-dvh overflow-y-auto">
+    <div data-surface="home" className="catalog h-dvh overflow-y-auto">
       <CatalogHeader account={account} manager={organizations?.some(managesOrganization)} actions={<NotificationCenter notifications={notifications} />}>
         {account ? <label className="catalog-context catalog-picker" title={destinationName}>
           <UsersRound aria-hidden size={18} strokeWidth={1.65} />

@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { ArrowRight } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Button, TextField } from '../ui/controls'
@@ -47,7 +48,7 @@ export function PolicyForm({ data, draft, update, review, busy }: {
     review()
   }}>
     <p>Current policy · <strong>{name(data.policy)}</strong></p>
-    <h3 id="policy-title">Who can join Scena?</h3>
+    <h3 id="policy-title">Who can join {instanceName}?</h3>
     <div className="admin-options" role="radiogroup" aria-labelledby="policy-title">
       {(Object.keys(modes) as AdmissionPolicy['mode'][]).map(mode => <div className="admin-option" key={mode}>
         <label>

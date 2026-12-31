@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { Dialog } from '@base-ui/react/dialog'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
@@ -130,7 +131,7 @@ export function useFormSubmission(
     try {
       sessionStorage.setItem(submissionPendingKey, JSON.stringify({ scope, input: active.input, labels: active.labels }))
     } catch {
-      return update({ ...active, error: 'Scena could not save the pending response in this tab. Free browser storage and try again. This request was not sent.' })
+      return update({ ...active, error: `${instanceName} could not save the pending response in this tab. Free browser storage and try again. This request was not sent.` })
     }
     const sending: Attempt = { ...active, phase: 'sending', error: undefined }
     update(sending)
@@ -142,7 +143,7 @@ export function useFormSubmission(
           response.status === 429 ? 'The submission queue is full. Try again after a response is processed.' :
           [401, 403, 404].includes(response.status) ? hosted || !location.hostname.startsWith('127.')
             ? 'Restore submission access to this review.' : 'Restore author access to this local review.' :
-          'Scena rejected the response. Check the review and form values.'
+          `${instanceName} rejected the response. Check the review and form values.`
         // A rejected retry says nothing about whether the first request committed.
         if (active.phase === 'retry') return update({ ...active, error })
         clearSubmissionPending()
@@ -244,9 +245,9 @@ export function FormSubmissionDialog({ submission, container, frame, phone }: {
   const title = saved ? 'Response saved' : changed ? 'Review updated' :
     retry ? 'Response unconfirmed' : 'Review your response'
   const description = saved ? 'An agent can pick this up from the submission queue.' :
-    changed ? 'Scena did not save this response. Check the latest preview before sending again.' :
-    retry ? 'Scena could not confirm delivery. You can retry without creating a duplicate.' :
-    <>Scena will save these answers to the review queue at <bdi>{location.host}</bdi>.</>
+    changed ? `${instanceName} did not save this response. Check the latest preview before sending again.` :
+    retry ? `${instanceName} could not confirm delivery. You can retry without creating a duplicate.` :
+    <>{instanceName} will save these answers to the review queue at <bdi>{location.host}</bdi>.</>
   return <Dialog.Root open modal={!desktopConfirm} disablePointerDismissal={!desktopConfirm}
     onOpenChange={next => { if (!next) close(attempt) }}>
     <Dialog.Portal container={container} className="contents">

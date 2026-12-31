@@ -13,6 +13,7 @@ mod notifications;
 mod preferences;
 mod rate_limit;
 mod submissions;
+mod theme;
 mod transfer;
 
 pub use hosted::serve_hosted;
@@ -1238,7 +1239,12 @@ async fn observed(
     StatusCode::NO_CONTENT
 }
 
-async fn asset(Path(path): Path<String>) -> Response {
+type InstanceTheme = Option<Extension<Arc<theme::Theme>>>;
+
+async fn asset(Path(path): Path<String>, theme: InstanceTheme) -> Response {
+    if let Some(response) = theme.and_then(|Extension(theme)| theme.asset(&path)) {
+        return response;
+    }
     let file: Option<(&str, &'static [u8])> = include!(concat!(env!("OUT_DIR"), "/assets.rs"));
     match file {
         Some((mime, data)) => ([(header::CONTENT_TYPE, mime)], data).into_response(),
@@ -1250,7 +1256,7 @@ fn review_routes() -> Router<App> {
     Router::new()
         .route(
             "/reviews/{id}",
-            get(async || hosted::shell_html("local", "")),
+            get(async || hosted::shell_html("local", "", &theme::Theme::default())),
         )
         .route("/assets/{name}", get(asset))
         .route("/api/reviews/{id}", get(review))
@@ -1334,10 +1340,13 @@ pub async fn serve(profile: &std::path::Path, detached: bool) -> Result<()> {
         .merge(board_reviews::routes())
         .merge(guest::owner_routes())
         .merge(boards::local(app.clone()))
-        .route("/", get(async || hosted::shell_html("local", "")))
+        .route(
+            "/",
+            get(async || hosted::shell_html("local", "", &theme::Theme::default())),
+        )
         .route(
             "/boards/{id}",
-            get(async || hosted::shell_html("local", "")),
+            get(async || hosted::shell_html("local", "", &theme::Theme::default())),
         )
         .route("/api/reviews/{id}/transfer", post(transfer::local))
         .route(

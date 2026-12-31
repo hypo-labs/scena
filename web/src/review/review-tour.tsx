@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { useState } from 'react'
 import { Tour, useTour } from '../ui/tour'
 import type { TourStep } from '../ui/tour'
@@ -37,7 +38,7 @@ export function ReviewTour({ tour, expanded, inspecting, page, canWrite, canSend
       title: 'Check the revision', text: 'Open a thread to see its target and replies. Check the updated artifact.' +
         (canResolve ? ' Resolve the thread when the change answers the comment.' : ''), finish: true }
     if (inspecting) return { index: 3, movable: true, title: 'Select an element',
-      text: 'Pick a heading, button or image in the preview. Scena attaches your comment to that element.' }
+      text: `Pick a heading, button or image in the preview. ${instanceName} attaches your comment to that element.` }
     if (!expanded) return { index: tour.posted ? 6 : 1, target: '[data-tour="expand"]',
       title: 'Open the review tools', text: 'Select the chevron at the bottom of the preview.' }
     if (!canWrite || tour.posted) return threads

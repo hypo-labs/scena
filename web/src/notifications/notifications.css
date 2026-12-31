@@ -16,7 +16,7 @@
   }
   .notification-center, .notification-banner {
     background: var(--margin-paper);
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-surface);
     box-shadow: var(--margin-shadow);
     color: var(--margin-text);
@@ -66,7 +66,7 @@
     left: 54px;
     right: 12px;
     top: 0;
-    border-top: 1px solid var(--margin-border);
+    border-top: var(--line-width) var(--line-style) var(--margin-border);
   }
   .notification-avatar {
     display: grid;
@@ -110,7 +110,7 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    border: 1px solid var(--margin-field-border);
+    border: var(--line-width) var(--line-style) var(--margin-field-border);
     opacity: 0;
   }
   .notification-row[data-unread="true"] .notification-dot { background: var(--margin-rust); border-color: var(--margin-rust); opacity: 1; }
@@ -121,7 +121,7 @@
   .notification-settings { padding: 4px 20px 20px; overflow-wrap: anywhere; }
   .notification-settings label, .notification-settings summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; cursor: pointer; }
   .notification-settings label { padding: 16px 0; }
-  .notification-settings label + label, .notification-settings details { border-top: 1px solid var(--margin-border); }
+  .notification-settings label + label, .notification-settings details { border-top: var(--line-width) var(--line-style) var(--margin-border); }
   .notification-settings strong, .notification-settings summary { font-weight: 600; letter-spacing: -.01em; }
   .notification-settings small, .notification-settings p, .notification-settings blockquote { display: block; margin: 0 0 16px; color: var(--margin-muted); font-size: var(--text-sm); line-height: 1.44; }
   .notification-settings small { margin: 4px 0 0; }
@@ -147,7 +147,7 @@
   .notification-settings summary::-webkit-details-marker { display: none; }
   .notification-settings summary::after { content: ""; flex: none; width: 7px; height: 7px; margin: 0 6px 4px 0; border: solid var(--margin-muted); border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
   .notification-settings details[open] summary::after { transform: rotate(225deg); margin-bottom: -4px; }
-  .notification-settings pre { background: var(--margin-panel); border: 1px solid var(--margin-border); border-radius: var(--radius-control); padding: 12px; white-space: pre-wrap; line-height: 1.6; }
+  .notification-settings pre { background: var(--margin-panel); border: var(--line-width) var(--line-style) var(--margin-border); border-radius: var(--radius-control); padding: 12px; white-space: pre-wrap; line-height: 1.6; }
   .notification-settings code { font: var(--text-detail)/1.6 ui-monospace, monospace; color: var(--margin-text); }
   .notification-settings b { color: var(--margin-rust); font-weight: 600; }
   .notification-settings blockquote { color: var(--margin-text); border-left: 2px solid var(--margin-rust); padding-left: 12px; }

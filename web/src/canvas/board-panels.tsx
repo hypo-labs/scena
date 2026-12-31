@@ -1,3 +1,4 @@
+import { instanceName } from '../instance'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import { isRecord } from '../preview/preview-protocol'
@@ -79,7 +80,7 @@ export function ArtifactPicker({ board, authenticated, contained, onAttach, onCl
         }}>Try again</Button>
       </> :
         !choices ? <p role="status">Loading {label}…</p> :
-          !choices.length ? <p>{canvases ? 'No other canvases available.' : 'Open or publish an HTML artifact in Scena first.'}</p> :
+          !choices.length ? <p>{canvases ? 'No other canvases available.' : `Open or publish an HTML artifact in ${instanceName} first.`}</p> :
             !matches?.length ? <p>No matching {label}.</p> :
               <ul className="m-0 list-none p-0">{matches.map(choice => <li key={choice.kind === 'canvas' ? choice.board : choice.review}>
                 <Button className="flex w-full items-center gap-2 text-left text-sm"
@@ -263,7 +264,7 @@ export function ThreadPanel({ thread, target, canComment, staleRevision, onClose
       </div>
       <div className="flex shrink-0 flex-wrap justify-end gap-1 px-2.5 py-1.5">
         <Button onClick={cancel}>Cancel</Button>
-        <Button variant="primary" onClick={() => { cancel(); onDelete(deleting.index) }}>{deleteLabel}</Button>
+        <Button variant="danger" onClick={() => { cancel(); onDelete(deleting.index) }}>{deleteLabel}</Button>
       </div>
     </> : agentRequest ?? composer}
   </dialog>

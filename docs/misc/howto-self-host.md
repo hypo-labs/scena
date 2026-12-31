@@ -29,6 +29,163 @@ or an S3-compatible bucket for new HTML and PNGs.
 Keep private-IP instances off public networks. Plan for downtime during
 updates. Keep a backup on separate storage.
 
+## Brand a hosted instance
+
+Set `SCENA_THEME_FILE=/etc/scena/theme/theme.json` on the server. Both access
+modes read this file at startup. One theme applies to every organization.
+You can change the identity without CSS. Styling requires no JavaScript or
+frontend rebuild. Leave the variable unset for the default Scena interface.
+
+### Install the Orbit example
+
+The hosting archive includes [Orbit](https://github.com/hypo-labs/scena/tree/main/deploy/theme/orbit)
+and a Compose override. From a new project directory with the hosting recipe,
+copy the example beside `compose.yaml`. Back up any existing theme first.
+Keep your project name, environment file, profiles and existing Compose files.
+Append the theme override last.
+
+```sh
+test ! -e theme && cp -R deploy/theme/orbit theme
+cp deploy/theme/compose.theme.yaml .
+docker compose -f compose.yaml -f compose.theme.yaml config --quiet
+docker compose -f compose.yaml -f compose.theme.yaml up -d --force-recreate --no-deps scena
+```
+
+The override mounts `./theme` read-only at `/etc/scena/theme`. Make the
+directory accessible and files readable by UID 568. For a service manager,
+use an absolute path on the host. On Kubernetes, mount a directory of regular
+files. If your volume uses symlinks, copy its contents into a dedicated
+directory in an init container. Restart the server after edits. To roll back,
+restore the previous directory and setting, or remove the override and
+recreate the service without it.
+
+### Choose the identity
+
+Save the following as `theme.json`. Put the referenced files beside it.
+
+```json
+{
+  "name": "Orbit",
+  "icon": "icon.png",
+  "logo": "orbit.svg",
+  "logoDark": "orbit-dark.svg",
+  "css": "theme.css"
+}
+```
+
+Only `name` is required. The logo appears on Home, Administration, sign-in
+and opening screens. Compact headers use the icon when available. The icon
+also supplies the favicon and installed app icon. Each optional dark variant
+(`iconDark`, `logoDark`) requires its base image. Without a dark variant,
+Scena uses the base image in both modes. The installed app manifest always
+uses the base icon. To show just a symbol, supply the same transparent
+artwork for both roles. The name stays in accessible labels and tab titles.
+
+Omit `css` to use the default styles. This keeps the default content security
+policies and avoids a request for `/assets/instance.css`. In this mode, the
+slide player embeds the icon as PNG data. Public wrappers and isolated embed
+prompts keep their default appearance.
+
+Use a dedicated read-only directory. The UTF-8 manifest accepts up to 16 KiB.
+Each image and the optional UTF-8 stylesheet can use up to 1 MiB. Use plain
+filenames with lowercase extensions. Scena rejects paths, URLs and symlinks
+for these files.
+
+- Use a square PNG for icons. Logos accept PNG and static SVG.
+- PNGs must be static, at most 4096 pixels per side and 32 MiB decoded.
+- Export SVG with the SVG namespace, a viewBox, shapes, paths, text and
+  presentation attributes. Outline custom fonts. Expand symbols and convert
+  styles to attributes. Scripts, event handlers, external references, embedded
+  images, style blocks, inline styles and `use` elements are unsupported.
+
+At startup Scena reads only the declared files. It serves the images at
+content-based URLs under `/assets/`. Anyone can fetch these images. Scena
+does not serve the manifest file or list the directory. The isolated embed
+prompt can embed the favicon as PNG data when CSS is enabled. Keep secrets,
+remote imports and tracking out of the theme. Anyone with access to the
+sign-in page can read the styles. Only load trusted CSS.
+
+### Style the interface
+
+Save optional styles in `theme.css`. The server rejects legacy identity
+headers in referenced stylesheets. Keep all identity fields in JSON.
+
+```css
+:root {
+  --margin-action: light-dark(#5233d5, #ceff64);
+  --margin-on-action: light-dark(#fff, #131332);
+  --margin-primary-hover: light-dark(#4021bf, #b5ed48);
+  --margin-primary-pressed: light-dark(#301592, #a2dc30);
+  --font-heading: system-ui, sans-serif;
+  --radius-control: 6px;
+  --button-radius: 24px;
+  --line-width: 2px;
+  --margin-shadow: 0 5px 18px #23168322;
+}
+```
+
+### Keep or migrate standalone CSS
+
+Existing installations can keep `SCENA_THEME_FILE=/etc/scena/theme.css`
+unchanged. A standalone CSS file supports optional metadata at the top,
+one comment per line, starting with a line such as `/* name: Orbit */`. Use `name` for plain
+text, `icon` for the square symbol and home screen, and `logo` for the
+horizontal signature. Supply each image as a single `data:image/png;base64,...`
+URL. To generate an icon line on a Unix shell, run
+`printf '/* icon: data:image/png;base64,%s */\n' "$(base64 < icon.png | tr -d '\n')"`.
+Use `icon-dark` and `logo-dark` only alongside their base images. A name alone
+removes the default artwork. A CSS-only file preserves the Scena identity.
+Custom identities omit the bundled Apple launch images. Installed shortcuts
+can cache older icons.
+
+To migrate, keep a backup of the original CSS. Extract each inline PNG
+to a file beside `theme.json`. Move the name and image references to JSON.
+Map `icon-dark` and `logo-dark` to `iconDark` and `logoDark`. Remove the
+metadata header from the copy of the CSS, reference it with `css`, then
+point `SCENA_THEME_FILE` to the manifest and restart.
+
+### Choose tokens and check coverage
+
+Set `--margin-primary-fill` and `--margin-primary-ink` to change buttons
+independently of action text. Pair them with `--margin-primary-hover`,
+`--margin-primary-selected` and `--margin-primary-pressed`. Destructive controls
+use `--margin-danger-fill`, `--margin-danger-ink`, `--margin-danger-hover` and
+`--margin-danger-pressed`. Error text keeps `--margin-danger`. Set
+`--brand-header-width` and `--brand-header-height` to size the desktop logo.
+
+Use `light-dark()` for the app's Automatic, Light and Dark settings. Standalone
+pages follow the system. Set variables on `:root` so portaled menus and
+dialogs inherit them too. For a custom font, use `@font-face` with an inline
+`data:font/woff2;base64,...` source and set `--font-body` or `--font-heading`.
+The app blocks remote font URLs. The [palette](https://github.com/hypo-labs/scena/blob/main/web/src/palette.css)
+and [app stylesheet](https://github.com/hypo-labs/scena/blob/main/web/src/theme.css)
+list the defaults. Use unlayered CSS for custom rules.
+
+| Surface | Controls |
+| --- | --- |
+| Home, administration, opening and access screens | `--margin-paper`, `--margin-heading`, `--margin-muted`, `--margin-rust`, `--font-body`, `--font-heading`, `--type-display` |
+| Buttons, fields and menus | `--button-padding`, `--button-weight`, `--button-shadow`, `--button-primary-border`, `--button-primary-shadow`, `--margin-field`, `--margin-field-border`, `--icon-stroke` |
+| Hover, selection, focus, busy, disabled and error states | `--margin-hover`, `--margin-active`, `--margin-pressed`, `--margin-focus`, `--focus-width`, `[aria-busy=true]`, `--margin-disabled-action`, `--margin-on-disabled-action`, `--margin-danger` |
+| Share dialogs, access requests, notifications and mobile drawers | `--line-style`, `--margin-border`, `--radius-surface`, `--radius-phone-drawer`, `--margin-modal-shadow`, `--margin-scrim`, `--dialog-gutter`, `--motion-control` |
+| Review toolbar, inspector, pins, threads, forms and tours | `--margin-panel`, `--inspect-blue`, `--inspect-fill`, `--pin-shadow`, `--margin-selection`, `--margin-accent` |
+| Canvas editor, tools, embedded reviews, presentation and shared slide controls | `--margin-dot`, `--margin-frame`, `--margin-text`, `--control-target`, `--control-icon`, `--margin-overlay` |
+
+Target React roots with `[data-surface="home"]`, replacing `home` with
+`administration`, `access`, `opening`, `review`, `canvas` or `slides`.
+Use `.access-gate` on server-rendered sign-in pages. Internal class names
+can change across releases. Public links and the external embed prompt
+use `[data-surface="public"]` and `[data-surface="embed"]` on the root element. Check those pages separately.
+The theme leaves authored HTML, drawings, third-party frames, the identity
+provider, local desktop pages and CLI command names alone.
+
+After restarting, check `/healthz`, the image URLs and, if configured, `/assets/instance.css`. Open a fresh
+browser session and check sign-in, Home, a review, Canvas and a public link.
+Switch themes, open a dialog, tab through controls and check mobile widths.
+Use at least 4.5:1 contrast for normal text and 3:1 for essential indicators
+in each state. A missing
+configured file or invalid image header stops startup. Browsers skip invalid
+CSS declarations. Check computed styles before deploying to other users.
+
 ## Install the CLI
 
 For Docker Compose, install Docker with the Compose plugin on your host.

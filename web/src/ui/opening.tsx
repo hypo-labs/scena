@@ -19,7 +19,7 @@ export function OpeningScreen({ children, label }: { children: ReactNode, label:
   const [opening, setOpening] = useState<boolean>()
   return <SetOpening value={setOpening}>
     {children}
-    {opening !== undefined && <div className="app-opening" role="status" aria-hidden={!opening}>
+    {opening !== undefined && <div data-surface="opening" className="app-opening" role="status" aria-hidden={!opening}>
       <div>
         <BrandLockup />
         <span className="sr-only">{label}</span>

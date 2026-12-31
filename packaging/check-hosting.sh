@@ -69,3 +69,11 @@ SCENA_IMAGE=$image PRIVATE_IP=127.0.0.1 APP_PORT=8787 PREVIEW_PORT=8788 \
     and .environment.SCENA_PREVIEW_ORIGIN == "http://127.0.0.1:8788"
     and (.ports | length == 2 and all(.host_ip == "127.0.0.1" and .target == 8787))
   '
+
+cp -R "$recipe/deploy/theme/orbit" "$recipe/theme"
+for file in icon.png orbit.svg orbit-dark.svg theme.json theme.css; do test -s "$recipe/theme/$file"; done
+"${compose[@]}" -f "$recipe/deploy/theme/compose.theme.yaml" config --format json |
+  jq -e --arg source "$recipe/theme" '
+    .services.scena | .environment.SCENA_THEME_FILE == "/etc/scena/theme/theme.json"
+    and any(.volumes[]; .source == $source and .target == "/etc/scena/theme" and .read_only)
+  '

@@ -29,6 +29,12 @@
     margin: 0 auto 32px;
   }
 
+  .access-gate-content .brand-lockup picture img {
+    max-width: 100%;
+    max-height: 56px;
+    object-fit: contain;
+  }
+
   .access-gate-content .brand-lockup svg {
     display: block;
     width: 100%;
@@ -67,8 +73,8 @@
     justify-content: center;
     gap: 12px;
     margin-top: 12px;
-    padding: 8px 20px;
-    font-weight: 600;
+    padding: var(--access-button-padding, 8px 20px);
+    font-weight: var(--button-weight, 600);
     text-decoration: none;
     overflow-wrap: anywhere;
   }
@@ -96,7 +102,7 @@
     width: 100%;
     min-height: 50px;
     padding: 8px 12px;
-    border: 1px solid var(--margin-field-border);
+    border: var(--line-width) var(--line-style) var(--margin-field-border);
     border-radius: var(--radius-control);
     background: var(--margin-field);
     color: var(--margin-heading);
@@ -119,7 +125,7 @@
     gap: 8px;
     margin-bottom: 16px;
     padding: 16px 0;
-    border-block: 1px solid var(--margin-border);
+    border-block: var(--line-width) var(--line-style) var(--margin-border);
     text-align: left;
     overflow-wrap: anywhere;
   }

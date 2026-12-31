@@ -60,7 +60,7 @@
     overflow: visible;
     color: var(--margin-text);
     background: var(--margin-panel);
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-surface);
     box-shadow: var(--margin-shadow);
     font-size: var(--text-sm);
@@ -97,7 +97,7 @@
     align-items: center;
     gap: 10px;
     padding: 12px;
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-control);
     background: color-mix(in srgb, var(--margin-panel), var(--margin-active) 35%);
     margin-bottom: 6px;
@@ -115,7 +115,7 @@
     padding: 6px 0;
     gap: 4px;
     min-height: 65px;
-    border-bottom: 1px solid var(--margin-border);
+    border-bottom: var(--line-width) var(--line-style) var(--margin-border);
   }
 
   .access-grant-details {
@@ -131,7 +131,7 @@
     grid-column: 1 / -1;
     margin: 3px 0 5px;
     padding: 12px;
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-control);
     background: var(--margin-field);
   }
@@ -150,11 +150,11 @@
   .access-edit, .access-method { margin-top: 12px; grid-template-columns: minmax(0, 1fr); }
   .access-edit { gap: 16px; padding-bottom: 12px; }
   .access-edit .access-role-detail { margin: 0; }
-  .access-sharing { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--margin-border); }
+  .access-sharing { margin-top: 16px; padding-top: 12px; border-top: var(--line-width) var(--line-style) var(--margin-border); }
   .access-sharing p { margin: 4px 0 0; }
   .access-picker { height: 640px; }
   .access-picker:modal { min-height: 0; }
-  .access-picker .access-panel-head { align-items: center; border-bottom: 1px solid var(--margin-border); }
+  .access-picker .access-panel-head { align-items: center; border-bottom: var(--line-width) var(--line-style) var(--margin-border); }
   .access-picker .access-panel-body { flex: 1; }
   .access-add { padding-top: 12px; }
   .access-person-results { min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -168,7 +168,7 @@
     cursor: pointer;
     font-weight: 400;
   }
-  .access-person-result + .access-person-result { border-top: 1px solid var(--margin-border); }
+  .access-person-result + .access-person-result { border-top: var(--line-width) var(--line-style) var(--margin-border); }
   @media (hover: hover) {
     .access-person-result:hover { background: var(--margin-hover); }
   }
@@ -191,7 +191,7 @@
     align-items: center;
     gap: 6px 16px;
     padding-top: 12px;
-    border-top: 1px solid var(--margin-border);
+    border-top: var(--line-width) var(--line-style) var(--margin-border);
   }
   .access-batch-role .access-role-detail { grid-column: 1 / -1; }
   .access-role-detail { color: var(--margin-muted); font-size: var(--text-detail); }
@@ -208,7 +208,7 @@
     grid-column: 1 / -1;
     margin: 6px 0;
     padding: 8px 12px;
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-control);
     background: var(--margin-field);
     white-space: pre-wrap;
@@ -220,7 +220,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 8px;
-    border-top: 1px solid var(--margin-border);
+    border-top: var(--line-width) var(--line-style) var(--margin-border);
     padding: 12px var(--dialog-gutter);
     flex: none;
     max-height: 35dvh;
