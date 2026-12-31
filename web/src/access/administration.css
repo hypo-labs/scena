@@ -18,7 +18,7 @@
   display: flex;
   align-items: center;
   position: relative;
-  border: 1px solid var(--margin-field-border);
+  border: var(--line-width) var(--line-style) var(--margin-field-border);
   border-radius: var(--radius-control);
   background: var(--margin-field);
   min-width: 0;
@@ -59,7 +59,7 @@
   gap: 12px;
   padding: 12px 8px;
   border: none;
-  border-bottom: 1px solid var(--margin-border);
+  border-bottom: var(--line-width) var(--line-style) var(--margin-border);
   text-align: left;
   line-height: 1.4;
   font-size: var(--text-conversation);
@@ -99,13 +99,13 @@ button.admin-entry { border-radius: var(--radius-control); cursor: pointer; touc
 .admin-status:is([data-status="Active"], [data-status="Accepted"], [data-status="Pending"])::before { background: currentColor; }
 .admin-compact, .admin-tools .admin-choice svg:nth-child(2) { display: none; }
 .admin-empty { display: grid; justify-items: center; gap: 10px; padding: 60px 0; text-align: center; }
-.admin-empty .review-button { margin-top: 10px; border: 1px solid var(--margin-border); }
+.admin-empty .review-button { margin-top: 10px; border: var(--line-width) var(--line-style) var(--margin-border); }
 .admin-content .admin-summary { margin: 16px 8px; font-size: var(--text-sm); color: var(--margin-muted); }
 
 .admin-policy { max-width: 780px; }
 .admin-policy h3 { margin-top: 24px; }
-.admin-options { margin: 12px 0 18px; border-top: 1px solid var(--margin-border); }
-.admin-option { border-bottom: 1px solid var(--margin-border); padding: 20px 8px; }
+.admin-options { margin: 12px 0 18px; border-top: var(--line-width) var(--line-style) var(--margin-border); }
+.admin-option { border-bottom: var(--line-width) var(--line-style) var(--margin-border); padding: 20px 8px; }
 .admin-option > label { display: flex; gap: 16px; align-items: flex-start; cursor: pointer; }
 .admin-option > label:has(:disabled) { color: var(--margin-muted); cursor: not-allowed; }
 .admin-option input[type="radio"] { accent-color: var(--margin-action); flex: none; cursor: inherit; width: 20px; height: 20px; margin: 2px 0 0; }
@@ -151,7 +151,7 @@ button.admin-entry { border-radius: var(--radius-control); cursor: pointer; touc
   min-height: 75px;
   width: 100%;
   padding: 16px 8px;
-  border-bottom: 1px solid var(--margin-border);
+  border-bottom: var(--line-width) var(--line-style) var(--margin-border);
   text-align: left;
   gap: 12px;
 }
@@ -162,7 +162,7 @@ button.admin-entry { border-radius: var(--radius-control); cursor: pointer; touc
 .admin-actions [data-critical="true"]:enabled:focus-visible { outline-color: currentColor; }
 .admin-stack { display: grid; gap: 16px; }
 .admin-drawer .admin-block, .admin-rule { margin: 24px 0; }
-.admin-rule { border-block: 1px solid var(--margin-border); padding: 16px 0; }
+.admin-rule { border-block: var(--line-width) var(--line-style) var(--margin-border); padding: 16px 0; }
 .admin-label { display: grid; gap: 8px; font-weight: 600; font-size: var(--text-sm); min-width: 0; }
 @media (max-width: 850px), (any-pointer: coarse) {
   .admin-search input, .admin-choice select { font-size: var(--text-base); }
@@ -209,7 +209,7 @@ button.admin-entry { border-radius: var(--radius-control); cursor: pointer; touc
 .admin-org-detail { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(310px, 1fr); gap: 16px; align-items: start; }
 .admin-org-card {
   border-radius: var(--radius-surface);
-  border: 1px solid var(--margin-border);
+  border: var(--line-width) var(--line-style) var(--margin-border);
   background: var(--admin-field);
   padding: 20px;
   display: grid;
@@ -229,14 +229,14 @@ button.admin-org-card > span:first-of-type { flex: 1; }
 .admin-org-card h3 { overflow-wrap: anywhere; }
 .admin-org-card p { color: var(--margin-muted); font-size: var(--text-conversation); }
 .admin-split { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-.admin-roster-member { border-top: 1px solid var(--margin-border); padding: 12px 0; font-size: var(--text-conversation); }
+.admin-roster-member { border-top: var(--line-width) var(--line-style) var(--margin-border); padding: 12px 0; font-size: var(--text-conversation); }
 .admin-roster-member > div { margin-left: auto; text-align: right; }
 .admin-org-card > .review-button { justify-self: start; }
-.admin-outline { border: 1px solid var(--margin-border); }
+.admin-outline { border: var(--line-width) var(--line-style) var(--margin-border); }
 .admin-picker { max-height: min(40dvh, 380px); overflow: auto; overscroll-behavior: contain; padding: 4px; margin: 10px 0 20px; }
 .admin-picker > .admin-profile + .admin-profile { margin-top: 12px; }
 .admin-check { display: flex; align-items: center; gap: 16px; padding: 12px 0; cursor: pointer; overflow-wrap: anywhere; }
-.admin-check + .admin-check { border-top: 1px solid var(--margin-border); }
+.admin-check + .admin-check { border-top: var(--line-width) var(--line-style) var(--margin-border); }
 .admin-check input { accent-color: var(--margin-action); height: 20px; width: 20px; flex: none; margin: 0; }
 .admin-check > span { min-width: 0; }
 .admin-check small { font-size: var(--text-detail); }
@@ -261,7 +261,7 @@ button.admin-org-card > span:first-of-type { flex: 1; }
   .admin-profile strong { font-size: var(--text-conversation); }
 }
 @media (max-width: 760px) {
-  .admin-rows { border-top: 1px solid var(--margin-border); }
+  .admin-rows { border-top: var(--line-width) var(--line-style) var(--margin-border); }
   .admin-entry, [data-tab="invitations"] .admin-entry { grid-template-columns: minmax(0, 1fr) auto 16px; gap: 6px 10px; }
   .admin-head, .admin-provider, .admin-expires, .administration .catalog-tab svg { display: none; }
   .admin-compact { display: block; }

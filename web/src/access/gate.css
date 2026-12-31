@@ -96,7 +96,7 @@
     width: 100%;
     min-height: 50px;
     padding: 8px 12px;
-    border: 1px solid var(--margin-field-border);
+    border: var(--line-width) var(--line-style) var(--margin-field-border);
     border-radius: var(--radius-control);
     background: var(--margin-field);
     color: var(--margin-heading);
@@ -119,7 +119,7 @@
     gap: 8px;
     margin-bottom: 16px;
     padding: 16px 0;
-    border-block: 1px solid var(--margin-border);
+    border-block: var(--line-width) var(--line-style) var(--margin-border);
     text-align: left;
     overflow-wrap: anywhere;
   }

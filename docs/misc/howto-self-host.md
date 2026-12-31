@@ -29,6 +29,94 @@ or an S3-compatible bucket for new HTML and PNGs.
 Keep private-IP instances off public networks. Plan for downtime during
 updates. Keep a backup on separate storage.
 
+## Brand a hosted instance
+
+Set `SCENA_THEME_FILE` to the path of one UTF-8 CSS file on the server.
+Both access modes read it at startup. The same theme applies to every
+organization. You can change the UI without rebuilding Scena or writing JavaScript.
+
+Start with [Orbit](https://github.com/hypo-labs/scena/blob/main/deploy/theme/orbit.css).
+The hosting archive includes the example and a Compose override under
+`deploy/theme/`. Copy the following files beside your project's `compose.yaml`.
+Keep your existing project name, environment file, profiles and other Compose
+files. Append the theme override last.
+
+```sh
+cp deploy/theme/orbit.css theme.css
+cp deploy/theme/compose.theme.yaml .
+docker compose -f compose.yaml -f compose.theme.yaml config --quiet
+docker compose -f compose.yaml -f compose.theme.yaml up -d --force-recreate --no-deps scena
+```
+
+The override mounts `./theme.css` read-only at `/etc/scena/theme.css`. Make
+the file readable by the container user (UID 568). With Kubernetes, mount
+a ConfigMap at that path, set the same environment variable on the server
+and restart the pod. With a service manager, set the variable to the absolute
+path on the host. To roll back, recreate the service without the override
+or unset the variable and restart.
+
+Only deploy CSS you trust. Anyone who can open the sign-in page can read
+the theme. CSS can hide controls, change what a person sees or request
+resources where the page policy permits it. Keep secrets, remote imports
+and third-party tracking out of the file. Keep the file under 1 MiB.
+
+### Define the identity and styles
+
+```css
+/* name: Orbit */
+:root {
+  --margin-action: light-dark(#5233d5, #ceff64);
+  --margin-on-action: light-dark(#fff, #131332);
+  --margin-primary-hover: light-dark(#4021bf, #b5ed48);
+  --margin-primary-pressed: light-dark(#301592, #a2dc30);
+  --font-heading: system-ui, sans-serif;
+  --radius-control: 6px;
+  --button-radius: 24px;
+  --line-width: 2px;
+  --margin-shadow: 0 5px 18px #23168322;
+}
+```
+
+Put optional metadata first, one comment per line. Use `name` for plain
+text, `icon` for the square symbol and home screen, and `logo` for the
+horizontal signature. Supply each image as a single `data:image/png;base64,...`
+URL. To generate an icon line on a Unix shell, run
+`printf '/* icon: data:image/png;base64,%s */\n' "$(base64 < icon.png | tr -d '\n')"`.
+Use `icon-dark` and `logo-dark` only alongside their base images. A name alone
+removes the default artwork. A CSS-only file preserves the Scena identity.
+Custom identities omit the bundled Apple launch images. Installed shortcuts
+can cache older icons.
+
+Use `light-dark()` for the app's Automatic, Light and Dark settings. Standalone
+pages follow the system. Set variables on `:root` so portaled menus and
+dialogs inherit them too. The [palette](https://github.com/hypo-labs/scena/blob/main/web/src/palette.css)
+and [app stylesheet](https://github.com/hypo-labs/scena/blob/main/web/src/theme.css)
+list the defaults. Use unlayered CSS for custom rules.
+
+| Surface | Controls |
+| --- | --- |
+| Home, administration, opening and access screens | `--margin-paper`, `--margin-heading`, `--margin-muted`, `--margin-rust`, `--font-body`, `--font-heading`, `--type-display` |
+| Buttons, fields and menus | `--button-padding`, `--button-weight`, `--button-shadow`, `--button-primary-border`, `--button-primary-shadow`, `--margin-field`, `--margin-field-border`, `--icon-stroke` |
+| Hover, selection, focus, busy, disabled and error states | `--margin-hover`, `--margin-active`, `--margin-pressed`, `--margin-focus`, `--focus-width`, `[aria-busy=true]`, `--margin-disabled-action`, `--margin-on-disabled-action`, `--margin-danger` |
+| Share dialogs, access requests, notifications and mobile drawers | `--line-style`, `--margin-border`, `--radius-surface`, `--radius-phone-drawer`, `--margin-modal-shadow`, `--margin-scrim`, `--dialog-gutter`, `--motion-control` |
+| Review toolbar, inspector, pins, threads, forms and tours | `--margin-panel`, `--inspect-blue`, `--inspect-fill`, `--pin-shadow`, `--margin-selection`, `--margin-accent` |
+| Canvas editor, tools, embedded reviews, presentation and shared slide controls | `--margin-dot`, `--margin-frame`, `--margin-text`, `--control-target`, `--control-icon`, `--margin-overlay` |
+
+Target React roots with `[data-surface="home"]`, replacing `home` with
+`administration`, `access`, `opening`, `review`, `canvas` or `slides`.
+Use `.access-gate` on server-rendered sign-in pages. Internal class names
+can change across releases. Public links and the external embed prompt
+have separate styles and content policies. Check those pages separately.
+The theme leaves authored HTML, drawings, third-party frames, the identity
+provider, local desktop pages and CLI command names alone.
+
+After restarting, check `/healthz` and `/assets/instance.css`. Open a fresh
+browser session and check sign-in, Home, a review, Canvas and a public link.
+Switch themes, open a dialog, tab through controls and check mobile widths.
+Aim for at least 4.5:1 contrast for normal text in each state. A missing
+configured file or invalid image header stops startup. Browsers skip invalid
+CSS declarations. Check computed styles before deploying to other users.
+
 ## Install the CLI
 
 For Docker Compose, install Docker with the Compose plugin on your host.

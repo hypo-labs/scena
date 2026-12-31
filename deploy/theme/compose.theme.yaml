@@ -1,0 +1,12 @@
+# Keep theme.css beside the project's first Compose file.
+services:
+  scena:
+    environment:
+      SCENA_THEME_FILE: /etc/scena/theme.css
+    volumes:
+      - type: bind
+        source: ./theme.css
+        target: /etc/scena/theme.css
+        read_only: true
+        bind:
+          create_host_path: false

@@ -10,7 +10,7 @@
     --header-gutter: max(22px, calc((100vw - 1232px) / 2));
     height: calc(58px + env(safe-area-inset-top));
     padding: env(safe-area-inset-top) max(var(--header-gutter), env(safe-area-inset-right)) 0 max(var(--header-gutter), env(safe-area-inset-left));
-    border-bottom: 1px solid var(--margin-border);
+    border-bottom: var(--line-width) var(--line-style) var(--margin-border);
     background: var(--margin-panel);
     gap: 16px;
   }
@@ -53,7 +53,7 @@
   .catalog-btn { white-space: nowrap; }
   .catalog-search { width: 200px; margin: 0 4px 0 auto; }
   .catalog-picker:focus-within { outline: 2px solid var(--margin-focus); outline-offset: 2px; }
-  .catalog-nav { border-bottom: 1px solid var(--margin-border); }
+  .catalog-nav { border-bottom: var(--line-width) var(--line-style) var(--margin-border); }
   .catalog-tabs { display: flex; gap: 20px; margin-left: -6px; }
   .catalog .catalog-tab {
     position: relative;
@@ -94,7 +94,7 @@
     font-size: var(--text-sm);
     max-width: 100%;
     padding: 0 10px;
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-control);
     background: var(--margin-panel);
     color: var(--margin-heading);
@@ -121,7 +121,7 @@
     display: flex;
     align-items: center;
     padding: 2px;
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-surface);
     background: var(--margin-panel);
   }
@@ -137,7 +137,7 @@
     overflow: hidden;
     width: 100%;
     aspect-ratio: 13 / 8;
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-surface);
     background: var(--margin-panel);
   }
@@ -193,7 +193,7 @@
     align-items: center;
     gap: 12px;
     padding: 12px 48px 12px 0;
-    border-bottom: 1px solid var(--margin-border);
+    border-bottom: var(--line-width) var(--line-style) var(--margin-border);
   }
   [data-catalog]:not([data-catalog="gallery"]) .catalog-open { display: grid; align-items: center; grid-template-columns: 92px minmax(0, 1fr); gap: 0 16px; flex: 1; }
   [data-catalog]:not([data-catalog="gallery"]) .catalog-title { margin: 0; }
@@ -201,12 +201,12 @@
   [data-catalog]:not([data-catalog="gallery"]) .catalog-foot { min-width: 0; max-width: 50%; gap: 16px; padding: 0; }
   [data-catalog]:not([data-catalog="gallery"]) .catalog-action { min-height: 44px; }
   [data-catalog]:not([data-catalog="gallery"]) .catalog-dots { top: 50%; bottom: auto; transform: translateY(-50%); }
-  .catalog-skeleton { height: 180px; background: var(--margin-panel); border: 1px solid var(--margin-border); border-radius: var(--radius-surface); }
+  .catalog-skeleton { height: 180px; background: var(--margin-panel); border: var(--line-width) var(--line-style) var(--margin-border); border-radius: var(--radius-surface); }
   .catalog-skeleton span { display: block; width: 55%; height: 12px; background: var(--margin-active); margin: 130px 18px 0; border-radius: var(--radius-control); }
   .catalog-empty { padding: 56px 20px; text-align: center; border: 1px dashed var(--margin-border); border-radius: var(--radius-surface); color: var(--margin-muted); }
   .catalog-empty h2 { font: var(--type-dialog); letter-spacing: var(--title-tracking); margin: 12px 0 0; color: var(--margin-heading); }
   .catalog-empty p { margin: 8px 0 16px; }
-  .catalog-failure { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; margin-bottom: 16px; border: 1px solid var(--margin-border); border-radius: var(--radius-control); background: var(--margin-panel); font-size: var(--text-sm); color: var(--margin-danger); }
+  .catalog-failure { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; margin-bottom: 16px; border: var(--line-width) var(--line-style) var(--margin-border); border-radius: var(--radius-control); background: var(--margin-panel); font-size: var(--text-sm); color: var(--margin-danger); }
   .catalog-failure p { margin: 4px 0; }
   @media (max-width: 1030px) {
     [data-catalog="gallery"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -337,7 +337,7 @@
     justify-content: center;
     gap: 6px;
     padding: 5px;
-    border: 1px solid var(--margin-border);
+    border: var(--line-width) var(--line-style) var(--margin-border);
     border-radius: var(--radius-surface);
     box-shadow: var(--margin-shadow);
     background: var(--margin-panel);
