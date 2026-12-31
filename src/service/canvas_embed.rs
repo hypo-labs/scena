@@ -317,7 +317,7 @@ fn gist_document(url: &Url) -> String {
     )
 }
 
-pub(super) async fn page(Query(query): Query<EmbedQuery>) -> Response {
+pub(super) async fn page(Query(query): Query<EmbedQuery>, theme: super::InstanceTheme) -> Response {
     let Ok(url) = Url::parse(&query.url) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
@@ -391,7 +391,10 @@ iframe{{flex:1;width:100%;min-height:0;border:0}}
             (header::CACHE_CONTROL, "no-store".to_owned()),
             (header::REFERRER_POLICY, "no-referrer".to_owned()),
         ],
-        Html(html),
+        Html(match theme {
+            Some(axum::Extension(theme)) => theme.inline(html),
+            None => html,
+        }),
     )
         .into_response()
 }

@@ -46,6 +46,7 @@ pub(super) struct HostedService {
     app_authority: String,
     preview_origin: String,
     preview_authority: String,
+    theme: Arc<super::theme::Theme>,
     shell_csp: String,
     preview_csp: String,
 }
@@ -98,11 +99,19 @@ fn parse_origin(raw: &str) -> Result<(String, String)> {
     Ok((origin, authority))
 }
 
-pub(super) fn shell_html(access: &str, preview_origin: &str) -> Html<String> {
+pub(super) fn shell_html(
+    access: &str,
+    preview_origin: &str,
+    theme: &super::theme::Theme,
+) -> Html<String> {
     let meta = format!(
         "<head><meta name=\"scena-access\" content=\"{access}\"><meta name=\"scena-preview-origin\" content=\"{preview_origin}\"><link rel=\"manifest\" href=\"/assets/scena.webmanifest\">"
     );
-    Html(include_str!("../../web/dist/index.html").replacen("<head>", &meta, 1))
+    Html(
+        theme
+            .shell(include_str!("../../web/dist/index.html"))
+            .replacen("<head>", &meta, 1),
+    )
 }
 
 fn protect_hosted(mut response: Response, csp: &str) -> Response {
@@ -260,6 +269,7 @@ fn build_hosted_app(store: Store, public_url: &str, preview_origin: &str) -> Res
         app_authority,
         preview_origin,
         preview_authority,
+        theme: super::theme::Theme::load()?,
         shell_csp,
         preview_csp,
     }))
@@ -283,15 +293,21 @@ fn hosted_router(app: HostedApp) -> Router {
         .route("/healthz", get(async || "ok"))
         .route(
             "/",
-            get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
+            get(async |State(app): State<HostedApp>| {
+                shell_html("hosted", &app.preview_origin, &app.theme)
+            }),
         )
         .route(
             "/reviews/{id}",
-            get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
+            get(async |State(app): State<HostedApp>| {
+                shell_html("hosted", &app.preview_origin, &app.theme)
+            }),
         )
         .route(
             "/boards/{id}",
-            get(async |State(app): State<HostedApp>| shell_html("hosted", &app.preview_origin)),
+            get(async |State(app): State<HostedApp>| {
+                shell_html("hosted", &app.preview_origin, &app.theme)
+            }),
         )
         .route("/assets/{name}", get(asset))
         .route("/preview/embed-provider", get(super::canvas_embed::page))
@@ -330,6 +346,7 @@ fn hosted_router(app: HostedApp) -> Router {
         .merge(super::delivery::Queue::Trusted(app.clone()).routes())
         .merge(super::submissions::private(app.clone()))
         .merge(super::boards::trusted(app.clone()))
+        .layer(axum::Extension(app.theme.clone()))
         .layer(middleware::from_fn_with_state(app, hosted_admission))
 }
 
@@ -997,6 +1014,94 @@ mod tests {
                 .status(),
             204
         );
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn theme_is_scoped_to_hosted_documents() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let origin = format!("http://127.0.0.1:{port}");
+        let preview = format!("http://localhost:{port}");
+        let store = Store::open_hosted(dir.path()).await.unwrap();
+        let mut app = build_hosted_app(store, &origin, &preview).unwrap();
+        let css = ":root { --margin-paper: #fff; }";
+        Arc::get_mut(&mut app).unwrap().theme = Arc::new(
+            crate::service::theme::Theme::parse(&format!("/* name: Northstar */\n{css}")).unwrap(),
+        );
+        let server =
+            tokio::spawn(async move { axum::serve(listener, hosted_router(app)).await.unwrap() });
+        let http = reqwest::Client::new();
+        for path in [
+            "/",
+            "/reviews/test",
+            "/boards/test",
+            &format!("/slides/{}", Uuid::new_v4()),
+        ] {
+            let response = http.get(format!("{origin}{path}")).send().await.unwrap();
+            assert!(
+                response.headers()["content-security-policy"]
+                    .to_str()
+                    .unwrap()
+                    .contains("style-src 'self';")
+            );
+            let page = response.text().await.unwrap();
+            assert!(page.contains("Northstar</title>"));
+            assert!(page.contains(r#"<meta name="scena-name" content="Northstar">"#));
+            assert!(
+                page.rfind("rel=\"stylesheet\" href=\"/assets/instance.css\"")
+                    .unwrap()
+                    > page.rfind("rel=\"stylesheet\" crossorigin").unwrap()
+            );
+        }
+        assert_eq!(
+            http.get(format!("{origin}/assets/instance.css"))
+                .send()
+                .await
+                .unwrap()
+                .text()
+                .await
+                .unwrap(),
+            css
+        );
+        assert_eq!(
+            http.get(format!("{preview}/assets/instance.css"))
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            404
+        );
+        let broker = http
+            .get(format!(
+                "{preview}/preview/embed-provider?url=https://www.youtube-nocookie.com/embed/abc"
+            ))
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(broker.contains(css));
+        let remote = Remote::new(&origin).unwrap();
+        let html = "<h1>Scena</h1>";
+        let published = remote.publish(html, None, None, None).await.unwrap();
+        let id = Uuid::parse_str(published["review_id"].as_str().unwrap()).unwrap();
+        assert_eq!(remote.export(id).await.unwrap(), html);
+        let snapshot: serde_json::Value =
+            serde_json::from_str(&remote.review_snapshot(id).await.unwrap()).unwrap();
+        let preview_html = http
+            .get(snapshot["preview"].as_str().unwrap())
+            .send()
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        assert!(preview_html.contains(html));
+        assert!(!preview_html.contains("Northstar"));
+        assert!(!preview_html.contains(css));
         server.abort();
     }
 

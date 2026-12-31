@@ -1,4 +1,4 @@
-use super::escape;
+use super::{super::theme::Theme, escape};
 use axum::{
     http::header,
     response::{Html, IntoResponse, Response},
@@ -10,6 +10,7 @@ const DARK_LOGO: &str = include_str!("../../../web/src/assets/scena-lockup-dark.
 const ARROW: &str = r#"<svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>"#;
 
 pub(super) fn page(
+    theme: &Theme,
     heading: &str,
     emphasis: &str,
     description: &str,
@@ -20,10 +21,11 @@ pub(super) fn page(
         .filter(|line| line.trim_start().starts_with("<link rel=\"stylesheet\""))
         .collect::<Vec<_>>()
         .join("\n");
-    render(&stylesheet, heading, emphasis, description, content)
+    render(theme, &stylesheet, heading, emphasis, description, content)
 }
 
 fn render(
+    theme: &Theme,
     stylesheet: &str,
     heading: &str,
     emphasis: &str,
@@ -34,20 +36,24 @@ fn render(
     let dark_logo = DARK_LOGO
         .replace("id=\"", "id=\"dark-")
         .replace("url(#", "url(#dark-");
-    Html(format!(
+    let name = escape(theme.name());
+    let emphasis = emphasis.replace("Scena", &name);
+    let description = description.replace("Scena", &name);
+    let lockup = theme.lockup().unwrap_or_else(|| format!(r#"<span class="access-logo-light" aria-hidden="true">{LIGHT_LOGO}</span><span class="access-logo-dark" aria-hidden="true">{dark_logo}</span>"#));
+    Html(theme.page(format!(
         r#"<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-<title>{heading} {emphasis} · Scena</title>
+<title>{heading} {emphasis} · {name}</title>
 {stylesheet}
 </head>
 <body>
 <div class="access-gate-scroll">
 <main class="access-gate">
 <section class="access-gate-content" aria-labelledby="access-heading">
-<span class="brand-lockup" role="img" aria-label="Scena"><span class="access-logo-light" aria-hidden="true">{LIGHT_LOGO}</span><span class="access-logo-dark" aria-hidden="true">{dark_logo}</span></span>
+<span class="brand-lockup" role="img" aria-label="{name}">{lockup}</span>
 <h1 id="access-heading">{heading} <em>{emphasis}</em></h1>
 <p class="access-gate-description">{description}</p>
 {content}
@@ -56,7 +62,7 @@ fn render(
 </div>
 </body>
 </html>"#
-    ))
+    )))
 }
 
 fn action_style(primary: bool) -> (&'static str, &'static str) {
@@ -122,7 +128,7 @@ pub(crate) fn terminal_page() -> Response {
             (header::REFERRER_POLICY, "no-referrer"),
             (header::CONTENT_SECURITY_POLICY, "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
         ],
-        render(&css, "Return to your", "terminal", "Finish signing in there. You can close this tab.", ""),
+        render(&Theme::default(), &css, "Return to your", "terminal", "Finish signing in there. You can close this tab.", ""),
     ).into_response()
 }
 
@@ -150,8 +156,27 @@ mod tests {
     }
 
     #[test]
+    fn branded_login_escapes_the_name_and_preserves_provider_labels() {
+        let theme = Theme::parse("/* name: A & <B> */").unwrap();
+        let Html(html) = page(
+            &theme,
+            "Sign in to",
+            "Scena CLI",
+            "Ask your Scena administrator.",
+            &provider_button("scena", "Scena ID", true),
+        );
+        assert!(
+            html.contains("<title>Sign in to A &amp; &lt;B&gt; CLI · A &amp; &lt;B&gt;</title>")
+        );
+        assert!(html.contains("Ask your A &amp; &lt;B&gt; administrator."));
+        assert!(html.contains("Continue with Scena ID"));
+        assert!(!html.contains("access-logo-light"));
+        assert!(html.contains("/assets/instance.css"));
+    }
+
+    #[test]
     fn each_inline_signature_resolves_its_own_folds_and_outline() {
-        let Html(page) = render("", "Sign in to", "Scena", "", "");
+        let Html(page) = render(&Theme::default(), "", "Sign in to", "Scena", "", "");
         assert!(!page.contains("access-ribbon"));
         assert_eq!(page.matches("<svg ").count(), 2);
         for svg in page.split("<svg ").skip(1) {

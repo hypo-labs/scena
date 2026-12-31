@@ -53,6 +53,7 @@ pub(crate) struct HostedAuth {
     pub(super) board_presence: super::boards::PresenceRooms,
     app_authority: String,
     preview_authority: String,
+    pub(super) theme: Arc<super::theme::Theme>,
     shell_csp: HeaderValue,
     pub(super) preview_csp: HeaderValue,
     providers: Vec<Provider>,
@@ -97,6 +98,7 @@ impl HostedAuth {
             delivery_updates: tokio::sync::broadcast::channel(64).0,
             submission_updates: tokio::sync::broadcast::channel(64).0,
             providers,
+            theme: super::theme::Theme::load()?,
             shell_csp,
             preview_csp,
             app_authority: authority(&app),
@@ -267,6 +269,7 @@ pub(crate) fn protected_router(app: Arc<HostedAuth>, private: Router) -> Router 
         .merge(private)
         .merge(super::submissions::authenticated(app.clone()))
         .merge(super::boards::authenticated(app.clone()))
+        .layer(axum::Extension(app.theme.clone()))
         .layer(middleware::from_fn_with_state(app, admission))
 }
 
@@ -493,19 +496,25 @@ async fn session(
 }
 
 async fn shell(State(app): State<Arc<HostedAuth>>) -> Html<String> {
-    super::hosted::shell_html("authenticated", &app.preview_origin)
+    super::hosted::shell_html("authenticated", &app.preview_origin, &app.theme)
 }
 
-fn form_page(heading: &str, emphasis: &str, description: &str, content: &str) -> Response {
+fn form_page(
+    theme: &super::theme::Theme,
+    heading: &str,
+    emphasis: &str,
+    description: &str,
+    content: &str,
+) -> Response {
     // Same-origin form navigation must keep its Origin header for CSRF validation.
     (
         [(header::REFERRER_POLICY, "same-origin")],
-        pages::page(heading, emphasis, description, content),
+        pages::page(theme, heading, emphasis, description, content),
     )
         .into_response()
 }
 
-fn escape(value: &str) -> String {
+pub(super) fn escape(value: &str) -> String {
     value
         .replace('&', "&amp;")
         .replace('<', "&lt;")
@@ -542,6 +551,7 @@ fn safe_return(value: Option<&str>) -> String {
 fn login_failure(app: &HostedAuth, path: Option<&str>, description: &str) -> Html<String> {
     if let Some(path) = path.filter(|path| path.starts_with("/auth/cli/")) {
         return pages::page(
+            &app.theme,
             "Sign-in",
             "failed",
             description,
@@ -550,6 +560,7 @@ fn login_failure(app: &HostedAuth, path: Option<&str>, description: &str) -> Htm
     }
     if app.providers.is_empty() {
         return pages::page(
+            &app.theme,
             "Sign-in",
             "unavailable",
             "Ask your Scena administrator to configure sign-in.",
@@ -571,7 +582,7 @@ fn login_failure(app: &HostedAuth, path: Option<&str>, description: &str) -> Htm
             )
         })
         .collect::<String>();
-    pages::page("Sign-in", "failed", description, &options)
+    pages::page(&app.theme, "Sign-in", "failed", description, &options)
 }
 
 fn browser_login_error(app: &HostedAuth, error: LoginError, path: Option<&str>) -> Response {
@@ -632,6 +643,7 @@ async fn start_login(
         (
             [("refresh", format!("0; url={url}"))],
             pages::page(
+                &app.theme,
                 "Signing in to the",
                 if cli { "Scena CLI" } else { "Scena instance" },
                 "If your browser doesn’t redirect you, continue below.",
@@ -671,10 +683,11 @@ async fn callback(
         Err((status, path)) => {
             let html = if status == StatusCode::FORBIDDEN {
                 pages::page(
+                    &app.theme,
                     "Access",
                     "required",
                     "This account cannot sign in to Scena. Ask your administrator for an invitation or check your invitation and sign-in account.",
-                    &pages::action_link("/", "Return to Scena", true),
+                    &pages::action_link("/", &format!("Return to {}", app.theme.name()), true),
                 )
             } else {
                 login_failure(&app, path.as_deref(), "Try signing in again.")
@@ -818,15 +831,15 @@ async fn invite_page(
 ) -> Result<Response, StatusCode> {
     match invite_provider(&app, &token).await {
         Ok((provider, _)) => admission_form(&app, false, Some(&provider)),
-        Err(StatusCode::NOT_FOUND) => Ok(invite_unavailable()),
+        Err(StatusCode::NOT_FOUND) => Ok(invite_unavailable(&app)),
         Err(status) => Err(status),
     }
 }
 
-fn invite_unavailable() -> Response {
-    (StatusCode::NOT_FOUND, pages::page("Invitation", "unavailable",
+fn invite_unavailable(app: &HostedAuth) -> Response {
+    (StatusCode::NOT_FOUND, pages::page(&app.theme, "Invitation", "unavailable",
         "This invitation may have expired, been revoked, or already been used. Ask your administrator for a new link.",
-        &pages::action_link("/", "Return to Scena", true))).into_response()
+        &pages::action_link("/", &format!("Return to {}",app.theme.name()), true))).into_response()
 }
 
 async fn invite_provider(app: &HostedAuth, token: &str) -> Result<(String, String), StatusCode> {
@@ -864,6 +877,7 @@ fn admission_form(
         ""
     };
     let mut response = form_page(
+        &app.theme,
         if bootstrap { "Set up the" } else { "You're" },
         if bootstrap {
             "administrator"
@@ -918,7 +932,7 @@ async fn invite_submit(
 ) -> Result<Response, StatusCode> {
     let (provider, return_to) = match invite_provider(&app, &token).await {
         Ok(invite) => invite,
-        Err(StatusCode::NOT_FOUND) => return Ok(invite_unavailable()),
+        Err(StatusCode::NOT_FOUND) => return Ok(invite_unavailable(&app)),
         Err(status) => return Err(status),
     };
     if provider != form.provider {
@@ -1004,10 +1018,11 @@ async fn cli_start(
     }))
 }
 
-fn cli_expired() -> Response {
+fn cli_expired(app: &HostedAuth) -> Response {
     (
         StatusCode::NOT_FOUND,
         pages::page(
+            &app.theme,
             "Sign-in",
             "expired",
             "Start a new sign-in from your terminal.",
@@ -1022,11 +1037,12 @@ async fn cli_page(
     Path(flow): Path<String>,
 ) -> Result<Response, StatusCode> {
     if !valid_token(&flow) || !app.store.cli_login_pending(&flow).await.map_err(internal)? {
-        return Ok(cli_expired());
+        return Ok(cli_expired(&app));
     }
     let csrf = random_token().map_err(internal)?;
     let mut response = if app.providers.is_empty() {
         form_page(
+            &app.theme,
             "Sign-in",
             "unavailable",
             "Ask your Scena administrator to configure sign-in.",
@@ -1042,6 +1058,7 @@ async fn cli_page(
             })
             .collect::<String>();
         form_page(
+            &app.theme,
             "Sign in to the",
             "Scena CLI",
             "Continue only if you started this sign-in from your terminal.",
@@ -1072,7 +1089,7 @@ async fn cli_authorize(
         return Err(StatusCode::FORBIDDEN);
     }
     if !valid_token(&flow) || !app.store.cli_login_pending(&flow).await.map_err(internal)? {
-        return Ok(cli_expired());
+        return Ok(cli_expired(&app));
     }
     let return_to = format!("/auth/cli/{flow}");
     if let Err(error) = check_rate(&app.cli_authorizations) {

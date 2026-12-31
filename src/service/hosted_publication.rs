@@ -154,7 +154,11 @@ iframe {{ display: block; width: 100%; height: 100%; min-height: 0; border: 0; }
     let policy = format!(
         "default-src 'none'; style-src 'unsafe-inline'; frame-src {preview}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
     );
-    Ok(([(header::CONTENT_SECURITY_POLICY, policy)], Html(page)).into_response())
+    Ok((
+        [(header::CONTENT_SECURITY_POLICY, policy)],
+        Html(app.theme.inline(page)),
+    )
+        .into_response())
 }
 
 async fn head_public_page(
